@@ -181,7 +181,7 @@
       "id": "g2b-bid", "no": 23, "priority": "D", "group": "통합 API",
       "org": "조달청", "orgFull": "공공데이터포털 · 조달청 나라장터", "board": "입찰공고정보서비스 API",
       "url": "https://www.data.go.kr/data/15129394/openapi.do",
-      "method": "API (인증키 필요)", "parser": "g2b", "params": {"keyEnv": "DATA_GO_KR_SERVICE_KEY", "keywords": ["인공지능", "AI", "AX"], "days": 3},
+      "method": "API (인증키 필요)", "parser": "g2b", "params": {"keyEnv": "DATA_GO_KR_SERVICE_KEY", "keywords": ["인공지능", "AI", "AX"], "institutions": ["한국지능정보사회진흥원"], "days": 3},
       "types": "참고", "kind": "api", "enabled": true,
       "note": "공공데이터포털 활용신청 후 ServiceKey를 GitHub Secrets에 DATA_GO_KR_SERVICE_KEY로 등록해야 동작."
     }

@@ -575,8 +575,10 @@ def bizinfo(source, opts):
     if not key:
         raise NeedsKey(f"인증키 미등록 — GitHub Secrets에 {p.get('keyEnv')}를 등록하면 수집됩니다")
     items = []
+    count = int(p.get("count", 100))
     for tag in p.get("hashtags") or [""]:
-        params = {"crtfcKey": key, "dataType": "json", "searchCnt": p.get("count", 100)}
+        # 엑셀 명세: crtfcKey, dataType=json, pageIndex, pageUnit, hashtags(지역). searchCnt도 함께 보냄(문서 판본마다 이름이 다름)
+        params = {"crtfcKey": key, "dataType": "json", "pageIndex": 1, "pageUnit": count, "searchCnt": count}
         if tag:
             params["hashtags"] = tag
         r = _api_fetch("기업마당", "https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do", params)
@@ -591,7 +593,13 @@ def bizinfo(source, opts):
             rows = rows.get("item") or []
         if not rows and j.get("reqErr"):
             raise ApiError("기업마당 오류: " + clean(j.get("reqErr")))
-        print(f"  · 기업마당 {('#' + tag) if tag else '전체'}: {len(rows)}건")
+        got = len(rows)
+        if tag and rows and any("hashtags" in d for d in rows):
+            # 서버가 hashtags 조건을 무시하고 전국 공고를 줄 때가 있어, 각 공고의 해시태그로 한 번 더 거른다
+            rows = [d for d in rows if tag in str(d.get("hashtags") or "")]
+        dates = sorted(norm_date(d.get("creatPnttm")) or "" for d in rows)
+        print(f"  · 기업마당 {('#' + tag) if tag else '전체'}: 받은 {got}건 → 해당 {len(rows)}건"
+              + (f" (등록일 {dates[0]} ~ {dates[-1]})" if dates else ""))
         for d in rows:
             link = d.get("pblancUrl") or ""
             if link and link.startswith("/"):
@@ -606,7 +614,8 @@ def bizinfo(source, opts):
                 "summary": clean(re.sub(r"<[^>]+>", " ", d.get("bsnsSumryCn") or ""))[:400] or None,
                 "body": clean(re.sub(r"<[^>]+>", " ", d.get("bsnsSumryCn") or ""))[:6000] or None,
             })
-    return require(_dedupe(items), source)
+    # 해시태그로 거른 뒤 0건일 수 있음(울산 공고가 없는 날) → require를 쓰지 않음
+    return _dedupe(items)
 
 
 def g2b(source, opts):
@@ -621,9 +630,12 @@ def g2b(source, opts):
     end = now.strftime("%Y%m%d2359")
     items = []
     base = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoServcPPSSrch"
-    for kw in p.get("keywords") or ["인공지능"]:
+    # 엑셀 명세: 'AI·인공지능·NIA로 거르면' → 공고명 키워드 검색 + 공고기관(NIA 등) 검색
+    queries = [("bidNtceNm", kw) for kw in (p.get("keywords") or ["인공지능"])]
+    queries += [("ntceInsttNm", inst) for inst in (p.get("institutions") or [])]
+    for field, kw in queries:
         params = {"serviceKey": key, "pageNo": 1, "numOfRows": 100, "inqryDiv": 1, "type": "json",
-                  "inqryBgnDt": start, "inqryEndDt": end, "bidNtceNm": kw}
+                  "inqryBgnDt": start, "inqryEndDt": end, field: kw}
         r = _api_fetch("나라장터", base, params)
         try:
             j = r.json()
@@ -638,7 +650,7 @@ def g2b(source, opts):
             rows = rows.get("item") or []
         if isinstance(rows, dict):
             rows = [rows]
-        print(f"  · 나라장터 '{kw}': {len(rows)}건 (전체 {body.get('totalCount', '?')}건, {start[:8]}~{end[:8]})")
+        print(f"  · 나라장터 {'공고기관 ' if field == 'ntceInsttNm' else ''}'{kw}': {len(rows)}건 (전체 {body.get('totalCount', '?')}건, {start[:8]}~{end[:8]})")
         for d in rows:
             no = f"{d.get('bidNtceNo', '')}-{d.get('bidNtceOrd', '')}"
             items.append({
