@@ -120,28 +120,37 @@ def window_start(src_id: str, started: datetime, meta_sources: dict, settings: d
 
 
 def summarize_collected(items: dict, keep_days: int = 730) -> dict:
-    """수집일(first)별 · 게시판별 건수. '수집 현황' 페이지의 날짜별 표에 쓴다.
-    all = 그날 새로 받은 글 전체, n = 중복을 뺀 건수, dup = 다른 게시판과 겹친 글, base = 첫 수집 때 받은 기존 글."""
-    daily: dict[str, dict] = defaultdict(lambda: {"n": 0, "all": 0, "dup": 0, "base": 0, "src": Counter()})
+    """게시일(date)별 · 게시판별 건수. '수집 현황' 페이지의 날짜별 표에 쓴다. (수집한 날짜가 아니라 글이 올라온 날짜 기준)
+    매일 수집은 '어제·오늘 날짜 글'을 받으므로 하루치 글은 두 번의 수집에 나뉘어 들어온다 → via에 어느 날 수집에서 몇 건 받았는지 남긴다.
+    all = 그날 게시된 글 전체, n = 중복을 뺀 건수, dup = 다른 게시판과 겹친 글, via = {수집일: 건수}.
+    게시일을 모르는 글(거의 없음)은 수집일로 센다."""
+    daily: dict[str, dict] = defaultdict(lambda: {"n": 0, "all": 0, "dup": 0, "src": Counter(), "via": Counter()})
     for it in items.values():
-        d = it.get("first")
+        d = it.get("date") or it.get("first")
         if not d:
             continue
         x = daily[d]
         x["all"] += 1
         x["src"][it["src"]] += 1
+        if it.get("first"):
+            x["via"][it["first"]] += 1
         if it.get("dupOf"):
             x["dup"] += 1
         else:
             x["n"] += 1
-        if it.get("base"):
-            x["base"] += 1
     out = {}
     for d in sorted(daily)[-keep_days:]:
         x = daily[d]
-        out[d] = {k: v for k, v in x.items() if k != "src" and v} | {"src": dict(x["src"])}
-        out[d].setdefault("n", 0)
+        out[d] = {"n": x["n"], "all": x["all"], "dup": x["dup"], "src": dict(x["src"]), "via": dict(sorted(x["via"].items()))}
     return out
+
+
+def first_run_at(store_meta: dict, runs: list, now: datetime) -> str:
+    """정기 수집을 처음 시작한 시각 (meta에 한 번 남기면 계속 유지). 이 시각 24시간 전 날짜부터가 '빠짐없이 수집된' 게시일이다."""
+    if store_meta.get("firstRunAt"):
+        return store_meta["firstRunAt"]
+    times = [r.get("startedAt") for r in runs if r.get("startedAt")]
+    return min(times) if times else now.isoformat(timespec="seconds")
 
 
 class Collector:
@@ -411,6 +420,9 @@ def main(argv=None) -> int:
 
     days, first_days, grades = summarize_days(store.items)
     dates = sorted(days)
+    fra = first_run_at(store.meta, store.runs + [run], started)
+    window_h = float(settings.get("windowHours", 24))
+    cover_from = (datetime.fromisoformat(fra).astimezone(KST) - timedelta(hours=window_h)).strftime("%Y-%m-%d")
     meta = {
         "title": "AI 공모사업 모니터링",
         "repo": os.environ.get("GITHUB_REPOSITORY") or store.meta.get("repo"),
@@ -426,6 +438,9 @@ def main(argv=None) -> int:
         "days": days,
         "firstSeen": first_days,
         "collected": summarize_collected(store.items),
+        "firstRunAt": fra,
+        # 이 날짜부터의 게시글은 매일 수집으로 빠짐없이 받는다. 그 전 날짜는 첫 수집 때 게시판 1~3쪽에서 받은 과거 글(일부)
+        "coverFrom": cover_from,
         "sources": src_state,
         "storage": storage,
         "months": [],

@@ -4,25 +4,52 @@ import {
 } from './common.js?v=__BUILD__';
 
 const ST_LABEL = { ok: '성공', fail: '실패', blocked: '해외 차단', needs_key: '키 필요', none: '기록 없음' };
-const S = { meta: null, sources: [], byId: {}, runs: [], byDay: {}, collected: {}, calMonth: null, day: null, today: todayKST() };
+// 게시일 기준 상태: done 확정 / pending 확정 전 / early 첫 수집분 / wait 수집 전
+const CV_LABEL = { done: '확정', pending: '확정 전', fail: '실패', blocked: '해외 차단', needs_key: '키 필요', early: '첫 수집분', none: '기록 없음', wait: '수집 전' };
+const CV_CLASS = { done: 'ok', pending: 'pend', fail: 'fail', blocked: 'blocked', needs_key: 'needs_key', early: 'none', none: 'none', wait: 'none' };
+const S = { meta: null, sources: [], byId: {}, runs: [], collected: {}, coverFrom: null, cov: {}, calMonth: null, day: null, today: todayKST() };
 
 const kstDay = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(iso));
 const kstTime = (iso) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+const addDays = (ymd, n) => { const t = new Date(`${ymd}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const md = (ymd) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`;
 
-// 그날 게시판별 '최종' 상태: 그날 실행들을 오래된 것부터 덮어써서, 나중 실행(재시도·재수집) 결과가 남게 한다
-function finalStatus(day) {
+/* 게시일 D의 글은 'D일 수집'(어제·오늘 글)과 'D+1일 수집'(어제·오늘 글) 두 번에 나뉘어 들어온다.
+   실패로 하루 밀리면 다음 성공 수집이 마지막 성공 이후 글을 이어서 받는다(since ≤ D).
+   그래서 게시판마다: D보다 뒤 날짜의 성공 수집이 D를 덮었으면 '확정', D일 수집만 성공했으면 '확정 전'. */
+function coverage(day) {
+  if (S.cov[day]) return S.cov[day];
   const out = {};
-  for (const r of [...(S.byDay[day] || [])].reverse()) for (const x of r.sources) out[x.id] = { ...x, runTrigger: r.trigger, runAt: r.startedAt };
-  return out;
+  const early = S.coverFrom && day < S.coverFrom;
+  const runs = S.runs.filter((r) => kstDay(r.startedAt) >= day).reverse();   // 오래된 것부터
+  for (const s of S.sources) {
+    const hits = [];
+    for (const r of runs) {
+      const x = r.sources.find((y) => y.id === s.id);
+      if (x && (!x.since || x.since <= day)) hits.push({ ...x, runDay: kstDay(r.startedAt), trigger: r.trigger, at: r.startedAt });
+    }
+    let state;
+    if (early) state = 'early';
+    else if (!hits.length) state = day >= S.today ? 'wait' : 'none';
+    else if (hits.some((h) => h.status === 'ok' && h.runDay > day)) state = 'done';
+    else {
+      const last = hits[hits.length - 1].status;
+      state = last === 'ok' ? 'pending' : last;
+    }
+    out[s.id] = { state, hits, last: hits[hits.length - 1] };
+  }
+  return (S.cov[day] = out);
 }
 function dayLevel(day) {
-  const st = Object.values(finalStatus(day));
-  if (!st.length) return '';
-  const fails = st.filter((x) => x.status === 'fail').length;
-  const tried = st.filter((x) => x.status === 'ok' || x.status === 'fail').length || 1;
+  if (S.coverFrom && day < S.coverFrom) return 'early';
+  const st = Object.values(coverage(day)).map((x) => x.state);
+  const fails = st.filter((x) => x === 'fail').length;
+  const tried = st.filter((x) => ['done', 'pending', 'fail'].includes(x)).length;
+  if (!tried) return '';
   // 해외 차단·키 필요는 매일 같은 '알려진 상태'라 경고로 치지 않는다 (진짜 실패만)
   if (fails && fails >= Math.ceil(tried / 2)) return 'fail';
-  return fails ? 'warn' : 'ok';
+  if (fails) return 'warn';
+  return st.includes('pending') ? 'pend' : 'ok';
 }
 
 function renderStats() {
@@ -51,60 +78,77 @@ function renderCal() {
   for (let i = 0; i < startDow; i++) html += '<div></div>';
   for (let d = 1; d <= days; d++) {
     const ymd = `${S.calMonth}-${String(d).padStart(2, '0')}`;
-    const c = S.collected[ymd]; const hasRuns = !!S.byDay[ymd];
-    const lv = dayLevel(ymd);
-    const fails = hasRuns ? Object.values(finalStatus(ymd)).filter((x) => x.status === 'fail').length : 0;
+    const c = S.collected[ymd];
+    const lv = ymd > S.today ? '' : dayLevel(ymd);
+    const covered = lv && lv !== 'early';
+    const fails = covered ? Object.values(coverage(ymd)).filter((x) => x.state === 'fail').length : 0;
     const cls = ['day', lv ? `r-${lv}` : '', ymd === S.today ? 'today' : '', S.day === ymd ? 'sel' : ''].filter(Boolean).join(' ');
-    const has = c || hasRuns;
-    html += `<button type="button" class="${cls}" data-d="${ymd}" ${has ? '' : 'disabled'} aria-label="${fmtDay(ymd)} ${c ? c.n : 0}건">
-      <span>${d}</span><span class="rs">${has ? `<b class="cnt">${num(c ? c.n : 0)}<small>건</small></b>${fails ? `<span class="n">실패 ${fails}곳</span>` : ''}` : ''}</span></button>`;
+    const has = c || covered;
+    const sub = fails ? `실패 ${fails}곳` : lv === 'pend' ? '확정 전' : '';
+    html += `<button type="button" class="${cls}" data-d="${ymd}" ${has ? '' : 'disabled'} aria-label="${fmtDay(ymd)} 게시 ${c ? c.n : 0}건">
+      <span>${d}</span><span class="rs">${has ? `<b class="cnt">${num(c ? c.n : 0)}<small>건</small></b>${sub ? `<span class="n">${sub}</span>` : ''}` : ''}</span></button>`;
   }
   $('#calGrid').innerHTML = html;
   $('#calNext').disabled = S.calMonth >= S.today.slice(0, 7);
 }
 
-// 선택한 날: 게시판별 수집 건수 + 합계 + 상태
+// 선택한 게시일: 게시판별 게시 건수 + 합계 + 수집 상태
 function renderDay() {
   const day = S.day;
-  const c = S.collected[day] || { n: 0, all: 0, dup: 0, base: 0, src: {} };
-  const st = finalStatus(day);
-  const runs = S.byDay[day] || [];
-  $('#dayTitle').textContent = `${fmtDay(day)} 수집 결과`;
-  const vals = Object.values(st);
-  const fails = vals.filter((x) => x.status === 'fail').length;
-  const blocked = vals.filter((x) => x.status === 'blocked').length;
-  const keyN = vals.filter((x) => x.status === 'needs_key').length;
+  const c = S.collected[day] || { n: 0, all: 0, dup: 0, src: {}, via: {} };
+  const early = S.coverFrom && day < S.coverFrom;
+  const cov = coverage(day);
+  const vals = Object.values(cov).map((x) => x.state);
+  const cnt = (k) => vals.filter((x) => x === k).length;
+  const fails = cnt('fail');
+  $('#dayTitle').textContent = `${fmtDay(day)} 게시 공고`;
   $('#dayKpis').innerHTML = `
     <div class="kpi ok"><div class="k">합계 (중복 제외)</div><div class="v">${num(c.n)}<small>건</small></div></div>
     <div class="kpi"><div class="k">게시판별 합</div><div class="v">${num(c.all)}<small>건</small></div></div>
     <div class="kpi"><div class="k">중복</div><div class="v">${num(c.dup || 0)}<small>건</small></div></div>
     <div class="kpi ${fails ? 'fail' : ''}"><div class="k">실패 게시판</div><div class="v">${fails}<small>곳</small></div></div>`;
-  const notes = [];
-  if (c.base) notes.push(`처음 수집한 날이라 게시판에 이미 올라와 있던 글 ${num(c.base)}건이 포함되어 있습니다. 이후로는 수집 시점 기준 24시간 이내 글만 받습니다.`);
+
+  const notes = [`<b>${esc(fmtDay(day))}에 게시판에 올라온 공고</b>입니다. 수집한 날짜가 아니라 글이 올라온 날짜(게시일)로 셉니다.`];
+  const via = Object.entries(c.via || {});
+  if (early) {
+    notes.push(`정기 수집을 시작한 ${esc(md(S.meta.firstRunAt ? kstDay(S.meta.firstRunAt) : addDays(S.coverFrom, 1)))} 이전 날짜입니다. 첫 수집 때 게시판 1~3쪽에 남아 있던 글만 받았으므로 실제 게시 건수보다 적을 수 있습니다.`);
+  } else {
+    if (via.length) notes.push(`매일 수집은 '어제·오늘 날짜 글'을 받으므로 하루치 글이 두 번의 수집에 나뉘어 들어옵니다. 이 날짜 글: ${via.map(([d, n]) => `${md(d)} 수집에서 ${num(n)}건`).join(' · ')}.`);
+    if (cnt('pending') || cnt('wait')) notes.push(`<b>아직 확정 전</b>입니다. 이날 늦게 올라오는 글은 ${esc(md(addDays(day, 1)))} 13:00 수집 때 이 날짜에 더해집니다.`);
+  }
   if (c.dup) notes.push(`같은 공고가 여러 게시판에 올라온 ${num(c.dup)}건은 합계에서 한 번만 셉니다.`);
-  if (blocked || keyN) notes.push(`해외 차단 ${blocked}곳 · 키 필요 ${keyN}곳은 매일 같은 상태라 실패로 세지 않습니다.`);
-  $('#dayNote').innerHTML = notes.map(esc).join('<br>');
+  if (!early && (cnt('blocked') || cnt('needs_key'))) notes.push(`해외 차단 ${cnt('blocked')}곳 · 키 필요 ${cnt('needs_key')}곳은 매일 같은 상태라 실패로 세지 않습니다.`);
+  $('#dayNote').innerHTML = notes.join('<br>');
 
   const order = S.sources.filter((s) => s.enabled !== false);
   const row = (s) => {
-    const x = st[s.id]; const n = c.src?.[s.id] || 0;
-    const status = x ? x.status : 'none';
-    const sub = !x ? '이날 수집하지 않음'
-      : x.status === 'ok' ? [x.attempts > 1 ? '재시도 후 성공' : '', x.runTrigger === '실패 재수집' ? '실패 재수집으로 성공' : '', x.since ? `${x.since.slice(5).replace('-', '/')} 이후 글` : ''].filter(Boolean).join(' · ')
-        : x.error || '';
+    const x = cov[s.id] || { state: 'none', hits: [] }; const n = c.src?.[s.id] || 0;
+    const okDays = [...new Set(x.hits.filter((h) => h.status === 'ok').map((h) => md(h.runDay)))];
+    const flags = [x.hits.some((h) => h.status === 'ok' && h.attempts > 1) ? '재시도 후 성공' : '',
+      x.hits.some((h) => h.status === 'ok' && h.trigger === '실패 재수집') ? '실패 재수집으로 성공' : ''].filter(Boolean);
+    const sub = {
+      done: [`${okDays.join('·')} 수집`, ...flags].join(' · '),
+      pending: [`${okDays.join('·')} 수집분까지`, ...flags, `${md(addDays(day, 1))} 수집 후 확정`].join(' · '),
+      fail: `${x.last?.error || ''} — 다음 성공 수집 때 이어서 받습니다`,
+      blocked: x.last?.error || '', needs_key: x.last?.error || '',
+      early: '', none: '이 날짜를 받은 수집 기록 없음', wait: `${md(day)} 13:00 수집 전`,
+    }[x.state] || '';
     return `<tr class="${n ? '' : 'zero'}">
       <td class="num">${s.no}</td>
       <td><b>${esc(s.org)}</b> <span class="muted">${esc(s.board.split('>').pop().trim())}</span></td>
       <td class="num cntcell">${num(n)}</td>
-      <td><span class="sbadge sb-${esc(status)}">${ST_LABEL[status] || status}</span>${sub ? `<div class="small muted st-sub" title="${esc(sub)}">${esc(sub)}</div>` : ''}</td>
+      <td><span class="sbadge sb-${CV_CLASS[x.state]}">${CV_LABEL[x.state]}</span>${sub ? `<div class="small muted st-sub" title="${esc(sub)}">${esc(sub)}</div>` : ''}</td>
     </tr>`;
   };
-  $('#dayTable').innerHTML = `<thead><tr><th class="num">No</th><th>기관 · 게시판</th><th class="num">수집 건수</th><th>상태</th></tr></thead>
+  $('#dayTable').innerHTML = `<thead><tr><th class="num">No</th><th>기관 · 게시판</th><th class="num">게시 건수</th><th>수집 상태</th></tr></thead>
     <tbody>${order.map(row).join('')}</tbody>
     <tfoot><tr><td></td><td><b>합계</b> <span class="muted">(중복 ${num(c.dup || 0)}건 제외)</span></td><td class="num cntcell"><b>${num(c.n)}</b></td><td class="small muted">게시판별 합 ${num(c.all)}건</td></tr></tfoot>`;
-  $('#dayRuns').innerHTML = runs.length
-    ? `이날 실행: ${[...runs].reverse().map((r) => `${esc(kstTime(r.startedAt))} ${esc(r.trigger)}${r.retried ? ` (재시도 ${r.retried}곳)` : ''}${r.partial && r.trigger !== '실패 재수집' ? ` (${r.sources.length}곳만)` : ''}`).join(' · ')}`
-    : '이날 실행 기록은 보관 기간이 지나 건수만 남아 있습니다.';
+
+  const runIds = new Set(Object.values(cov).flatMap((x) => x.hits.map((h) => h.at)));
+  const runs = S.runs.filter((r) => runIds.has(r.startedAt)).reverse();
+  $('#dayRuns').innerHTML = early ? ''
+    : runs.length ? `이 날짜 글을 받은 수집: ${runs.map((r) => `${esc(md(kstDay(r.startedAt)))} ${esc(kstTime(r.startedAt))} ${esc(r.trigger)}${r.retried ? ` (재시도 ${r.retried}곳)` : ''}${r.partial && r.trigger !== '실패 재수집' ? ` (${r.sources.length}곳만)` : ''}`).join(' · ')}`
+      : day >= S.today ? '' : '이 날짜의 수집 기록은 보관 기간이 지나 건수만 남아 있습니다.';
 }
 
 function renderStorage() {
@@ -163,10 +207,13 @@ async function main() {
   Object.assign(S, { meta, sources, byId });
   initHeader({ meta, sources });
   S.runs = meta ? await loadJSON('data/runs.json', meta.generatedAt).catch(() => []) : [];
-  for (const r of S.runs) (S.byDay[kstDay(r.startedAt)] ||= []).push(r);
   S.collected = meta?.collected || {};
-  const lastCollected = Object.keys(S.collected).sort().pop();
-  S.day = S.runs[0] ? kstDay(S.runs[0].startedAt) : lastCollected || S.today;
+  // 정기 수집으로 빠짐없이 받는 첫 게시일 (이전 날짜는 첫 수집 때 받은 과거 글 일부)
+  const firstRun = S.runs.length ? S.runs[S.runs.length - 1].startedAt : null;
+  S.coverFrom = meta?.coverFrom || (meta?.firstRunAt || firstRun ? addDays(kstDay(meta?.firstRunAt || firstRun), -1) : null);
+  // 처음엔 오늘(게시일)을 보여 준다
+  const lastCollected = Object.keys(S.collected).filter((d) => d <= S.today).sort().pop();
+  S.day = S.runs.length || S.collected[S.today] ? S.today : lastCollected || S.today;
   S.calMonth = S.day.slice(0, 7);
   renderStats(); renderCal(); renderDay(); renderStorage(); renderSources();
   $('#footInfo').textContent = meta ? `최근 수집 ${fmtDateTime(meta.generatedAt)}` : '아직 수집 데이터가 없습니다.';

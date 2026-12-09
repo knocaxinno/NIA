@@ -36,13 +36,13 @@
     <section class="hero" aria-label="수집 요약">
       <span class="eyebrow"><i class="pulse"></i><span id="schedText">매일 13:00 자동 수집</span></span>
       <h1><span class="grad">수집 현황</span></h1>
-      <p>날짜마다 게시판별로 몇 건을 수집했는지, 합계와 실패한 게시판을 확인합니다. 매일 수집 시점 기준 24시간 이내에 올라온 글만 새로 받습니다.</p>
+      <p>게시판에 글이 올라온 날짜(게시일)마다 게시판별 공고 수와 합계, 수집에 실패한 게시판을 확인합니다. 매일 13:00에 수집 시점 기준 24시간 이내(어제·오늘 날짜) 글을 받습니다.</p>
       <div class="stats" id="stats"></div>
     </section>
 
     <div class="status-grid">
       <section class="card">
-        <div class="card-h"><h2><span class="ic lav" id="icCal"></span>날짜별 수집 건수</h2><span class="small muted">날짜를 누르면 게시판별 건수가 열립니다</span></div>
+        <div class="card-h"><h2><span class="ic lav" id="icCal"></span>게시일별 공고 수</h2><span class="small muted">날짜를 누르면 게시판별 건수가 열립니다</span></div>
         <div class="card-b">
           <div class="cal-head">
             <button class="btn btn-ghost btn-icon btn-sm" id="calPrev" aria-label="이전 달"></button>
@@ -51,16 +51,18 @@
           </div>
           <div class="cal-grid run-cal" id="calGrid"></div>
           <div class="legend">
-            <span><i class="dot" style="background:var(--ok-bar)"></i>정상 (해외 차단·키 필요는 제외)</span>
+            <span><i class="dot" style="background:var(--ok-bar)"></i>확정 (해외 차단·키 필요는 제외)</span>
+            <span><i class="dot" style="background:var(--sky-ink)"></i>확정 전 (다음 날 수집에서 나머지 받음)</span>
             <span><i class="dot" style="background:var(--warn-bar)"></i>실패한 게시판 있음</span>
             <span><i class="dot" style="background:var(--fail-bar)"></i>절반 이상 실패</span>
-            <span>숫자 = 그날 새로 수집한 공고 (중복 제외)</span>
+            <span><i class="dot" style="background:var(--line-2)"></i>첫 수집 때 받은 과거 글 (일부)</span>
           </div>
+          <p class="small muted cal-help">숫자는 그날 <b>게시판에 올라온</b> 공고 수입니다(수집한 날짜 아님, 중복 제외). 매일 13:00 수집은 어제·오늘 날짜 글을 받으므로, 오늘 날짜는 내일 수집까지 끝나야 확정됩니다.</p>
         </div>
       </section>
 
       <section class="card">
-        <div class="card-h"><h2 id="dayTitle">수집 결과</h2></div>
+        <div class="card-h"><h2 id="dayTitle">게시 공고</h2></div>
         <div class="card-b">
           <div class="kpis" id="dayKpis"></div>
           <div class="small muted day-note" id="dayNote"></div>
