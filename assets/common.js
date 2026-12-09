@@ -221,7 +221,7 @@ function openCollect(ctx) {
     </div>`);
   const el = m.el;
   $('#tokForget', el)?.addEventListener('click', (e) => {
-    e.preventDefault(); setToken(''); $('#tokField', el).hidden = false; $('#tokHelp', el).hidden = false; $('#tokSaved', el).hidden = true;
+    e.preventDefault(); setToken(''); showTokenUI(el, false); $('#cToken', el).value = '';
   });
   $('#cGo', el).addEventListener('click', async () => {
     const tokIn = $('#cToken', el);
@@ -230,11 +230,17 @@ function openCollect(ctx) {
       if (!v) { tokIn.focus(); toast('GitHub 토큰을 넣어 주세요', 'err'); return; }
       setToken(v);
     }
+    showTokenUI(el, true);
     const only = $('#cTarget', el).value;
     const go = $('#cGo', el); go.disabled = true; go.innerHTML = `<span class="spin">${icon('refresh')}</span> 진행 중`;
     await runCollect({ owner, name, only, el, ctx, actionsUrl });
     go.disabled = false; go.innerHTML = `${icon('refresh')} 다시 수집`;
   });
+}
+
+// 토큰이 저장돼 있으면 입력칸·안내를 숨기고 '저장된 토큰 사용' 문구만 보인다
+function showTokenUI(el, saved) {
+  $('#tokField', el).hidden = saved; $('#tokHelp', el).hidden = saved; $('#tokSaved', el).hidden = !saved;
 }
 
 async function runCollect({ owner, name, only, el, ctx, actionsUrl }) {
@@ -300,7 +306,10 @@ async function runCollect({ owner, name, only, el, ctx, actionsUrl }) {
   } catch (e) {
     const i = state.findIndex((x) => x === 'now'); if (i >= 0) { state[i] = 'err'; draw(); }
     let msg = e.message;
-    if (e.status === 401) { msg = '토큰이 올바르지 않거나 만료되었습니다. 토큰을 지우고 다시 넣어 주세요.'; setToken(''); }
+    if (e.status === 401) {
+      msg = '토큰이 올바르지 않거나 만료되었습니다. 새 토큰을 넣어 주세요.';
+      setToken(''); showTokenUI(el, false); $('#cToken', el).value = '';
+    }
     else if (e.status === 403 || e.status === 404) msg = `토큰에 이 저장소의 'Actions: Read and write' 권한이 없습니다. (${e.message})`;
     let box = el.querySelector('.errbox');
     if (!box) { box = document.createElement('div'); box.className = 'errbox'; stepsEl.after(box); }
