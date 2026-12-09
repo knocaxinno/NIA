@@ -594,6 +594,8 @@ def bizinfo(source, opts):
         if not rows and j.get("reqErr"):
             raise ApiError("기업마당 오류: " + clean(j.get("reqErr")))
         got = len(rows)
+        for d in rows[:2]:  # 응답 형태 확인용 (공개 정보만)
+            print("    · 예:", clean(d.get("pblancNm"))[:40], "| 해시태그:", str(d.get("hashtags"))[:160])
         if tag and rows and any("hashtags" in d for d in rows):
             # 서버가 hashtags 조건을 무시하고 전국 공고를 줄 때가 있어, 각 공고의 해시태그로 한 번 더 거른다
             rows = [d for d in rows if tag in str(d.get("hashtags") or "")]
