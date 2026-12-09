@@ -9,7 +9,7 @@ const S = {
   meta: null, sources: [], byId: {}, items: [], loaded: new Set(),
   group: 'all', basis: 'date', range: '30', day: null, calMonth: null,
   grades: new Set(['A', 'B', '참고', '일반']), srcs: new Set(),
-  q: '', pub: false, open: false, ul: false, onlyNew: false, sort: 'date', shown: PAGE,
+  q: '', sort: 'date', shown: PAGE,
   today: todayKST(), runDay: null,
 };
 const GRADE_RANK = { A: 0, B: 1, '참고': 2, '일반': 3, '제외': 4 };
@@ -24,8 +24,6 @@ function readUrl() {
   if (p.get('q')) S.q = p.get('q');
   if (p.get('g')) S.grades = new Set(p.get('g').split(','));
   if (p.get('src')) S.srcs = new Set(p.get('src').split(','));
-  for (const k of ['pub', 'open', 'ul']) if (p.get(k) === '1') S[k] = true;
-  if (p.get('new') === '1') S.onlyNew = true;
   if (p.get('sort')) S.sort = p.get('sort');
 }
 function writeUrl() {
@@ -37,8 +35,6 @@ function writeUrl() {
   const gd = ['A', 'B', '참고', '일반'];
   if ([...S.grades].sort().join() !== gd.sort().join()) p.set('g', [...S.grades].join(','));
   if (S.srcs.size) p.set('src', [...S.srcs].join(','));
-  for (const k of ['pub', 'open', 'ul']) if (S[k]) p.set(k, '1');
-  if (S.onlyNew) p.set('new', '1');
   if (S.sort !== 'date') p.set('sort', S.sort);
   const qs = p.toString();
   history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
@@ -62,7 +58,7 @@ function monthsBetween(a, b) {
 }
 async function loadForView() {
   const total = (S.meta?.months || []).reduce((a, x) => a + x.bytes, 0);
-  if (total < 3 * 1048576 || S.basis === 'first' || S.range === 'all' || S.q || S.onlyNew) return ensureMonths(allMonths());
+  if (total < 3 * 1048576 || S.basis === 'first' || S.range === 'all' || S.q) return ensureMonths(allMonths());
   if (S.range === 'day') return ensureMonths([S.day.slice(0, 7), S.calMonth].filter(Boolean));
   const from = addDays(S.today, -Number(S.range || 30));
   return ensureMonths([...monthsBetween(from, S.today), S.calMonth].filter(Boolean));
@@ -106,8 +102,6 @@ function filtered(skip = '') {
     (skip === 'date' || inRange(it)) &&
     (skip === 'grade' || S.grades.has(it.grade || '일반')) &&
     (skip === 'src' || !S.srcs.size || S.srcs.has(it.src)) &&
-    (!S.pub || it.pub) && (!S.ul || it.ul) && (!S.onlyNew || isNew(it)) &&
-    (!S.open || openState(it) === 'open') &&
     matchQ(it, terms));
 }
 
@@ -278,10 +272,7 @@ function renderList() {
 function renderFoot() {
   const m = S.meta; if (!m) { $('#footInfo').textContent = '아직 수집 데이터가 없습니다.'; return; }
   const st = m.storage || {};
-  const info = `저장 공고 ${num(m.totals?.items)}건 · 데이터 ${fmtBytes(st.usedBytes || 0)} / 한도 ${fmtBytes(st.maxBytes || 0)} · 최근 수집 ${fmtDateTime(m.generatedAt)}`;
-  $('#footInfo').textContent = info;
-  // 넓은 화면에선 페이지 아래 푸터가 없으므로 목록 맨 아래에 같은 안내를 둔다
-  $('#listFoot').innerHTML = `${esc(info)}<br>출처: 각 기관 누리집 게시판·RSS·API · 공고 내용은 반드시 원문에서 확인하세요.`;
+  $('#footInfo').textContent = `저장 공고 ${num(m.totals?.items)}건 · 데이터 ${fmtBytes(st.usedBytes || 0)} / 한도 ${fmtBytes(st.maxBytes || 0)} · 최근 수집 ${fmtDateTime(m.generatedAt)}`;
 }
 
 function renderAll() {
@@ -291,7 +282,12 @@ async function refresh(resetShown = true) {
   if (resetShown) S.shown = PAGE;
   await loadForView();
   renderAll();
-  if (resetShown) $('#listScroll').scrollTop = 0;  // 조건이 바뀌면 목록을 맨 위부터
+  // 목록을 한참 내려간 상태에서 조건을 바꾸면, 결과를 처음부터 보도록 탭·검색 줄까지 올려 준다
+  if (resetShown) {
+    const bar = $('.tabbar'); const topH = $('.topbar')?.offsetHeight || 0;
+    const y = bar ? bar.getBoundingClientRect().top : 0;
+    if (bar && y < topH) window.scrollTo({ top: y + window.scrollY - topH - 10 });
+  }
 }
 
 // ── 이벤트 ──
@@ -325,9 +321,6 @@ function bind() {
   $('#srcClear').addEventListener('click', () => { S.srcs.clear(); refresh(); });
   let t; $('#q').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { S.q = e.target.value.trim(); refresh(); }, 180); });
   $('#sort').addEventListener('change', (e) => { S.sort = e.target.value; refresh(); });
-  for (const [id, k] of [['tPub', 'pub'], ['tOpen', 'open'], ['tUl', 'ul'], ['tNew', 'onlyNew']]) {
-    $(`#${id}`).addEventListener('click', (e) => { S[k] = !S[k]; e.currentTarget.setAttribute('aria-pressed', String(S[k])); refresh(); });
-  }
   $('#moreBtn').addEventListener('click', () => { S.shown += PAGE; renderList(); });
   // 목록 끝('더 보기' 버튼)이 보이면 다음 공고를 자동으로 이어 붙임
   if ('IntersectionObserver' in window) {
@@ -337,8 +330,8 @@ function bind() {
   }
   $('#items').addEventListener('click', (e) => {
     if (e.target.id === 'resetAll') {
-      Object.assign(S, { group: 'all', range: '30', day: null, q: '', pub: false, open: false, ul: false, onlyNew: false, grades: new Set(['A', 'B', '참고', '일반']) });
-      S.srcs.clear(); $('#q').value = ''; $$('.toggles .chip').forEach((b) => b.setAttribute('aria-pressed', 'false')); refresh();
+      Object.assign(S, { group: 'all', range: '30', day: null, q: '', grades: new Set(['A', 'B', '참고', '일반']) });
+      S.srcs.clear(); $('#q').value = ''; refresh();
     }
   });
   document.addEventListener('keydown', (e) => {
@@ -363,7 +356,6 @@ async function main() {
     return;
   }
   $('#q').value = S.q; $('#sort').value = S.sort;
-  for (const [id, k] of [['tPub', 'pub'], ['tOpen', 'open'], ['tUl', 'ul'], ['tNew', 'onlyNew']]) $(`#${id}`).setAttribute('aria-pressed', String(S[k]));
   if (S.day) S.calMonth = S.day.slice(0, 7);
   await refresh();
   renderStats(); renderFoot();
