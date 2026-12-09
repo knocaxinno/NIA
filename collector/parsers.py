@@ -540,29 +540,31 @@ def max_uipa(source, opts):
 
 
 _DATA_GO_KR_ERR = {
-    "SERVICE_KEY_IS_NOT_REGISTERED_ERROR": "인증키가 아직 등록되지 않음 — 발급·활용신청 직후에는 1~2시간(길면 하루) 걸릴 수 있습니다. 활용신청한 API가 맞는지도 확인하세요",
+    "SERVICE_KEY_IS_NOT_REGISTERED_ERROR": "이 API에 등록되지 않은 인증키 — 활용신청 직후에는 1~2시간(길면 하루) 걸릴 수 있습니다. "
+                                           "그래도 계속되면 공공데이터포털 마이페이지에서 '조달청_나라장터 입찰공고정보서비스' 활용신청이 승인됐는지, 키를 정확히 넣었는지 확인하세요",
+    "SERVICE_KEY_IS_NULL": "인증키가 비어 있음 — GitHub Secrets 값을 확인하세요",
     "SERVICE_ACCESS_DENIED_ERROR": "이 API에 대한 활용신청(승인)이 없음 — 공공데이터포털에서 해당 API를 활용신청하세요",
     "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR": "하루 호출 한도 초과",
     "DEADLINE_HAS_EXPIRED_ERROR": "활용 기간 만료 — 공공데이터포털에서 연장 신청",
     "UNREGISTERED_IP_ERROR": "등록되지 않은 IP — 활용신청의 IP 제한을 해제하세요",
+    "NO_OPENAPI_SERVICE_ERROR": "API 주소가 없거나 폐기됨 — collector/parsers.py의 주소를 새 버전으로 바꿔야 합니다",
 }
 
 
 def _api_fetch(name: str, url: str, params: dict):
-    """공공 API 호출. 인증 문제(401/403 등)를 '해외 차단'으로 오인하지 않게 별도 메시지로 바꾼다."""
-    try:
-        return fetch(url, params=params, ok_status=(200,), retries=1)
-    except FetchError as e:
-        msg = str(e)
-        if re.search(r"HTTP (401|403)", msg):
-            raise ApiError(f"{name} 인증 오류({msg}) — 인증키가 맞는지, 활용신청이 승인됐는지 확인하세요") from None
-        raise
+    """공공 API 호출. 인증 문제(401/403 등)를 '해외 차단'으로 오인하지 않게, 응답에 담긴 오류 코드로 설명한다."""
+    r = fetch(url, params=params, ok_status=(200, 400, 401, 403), retries=1)
+    if r.status != 200:
+        raise ApiError(_api_error_text(name, r.text, f"HTTP {r.status}"))
+    return r
 
 
-def _api_error_text(name: str, text: str) -> str:
+def _api_error_text(name: str, text: str, status: str = "") -> str:
     for code, why in _DATA_GO_KR_ERR.items():
         if code in text:
-            return f"{name} 오류 {code}: {why}"
+            return f"{name} 오류 {code}{f' ({status})' if status else ''}: {why}"
+    if status:
+        return f"{name} 인증 오류({status}) — 인증키가 맞는지, 활용신청이 승인됐는지 확인하세요: " + clean(re.sub(r"<[^>]+>", " ", text))[:120]
     return f"{name} 응답이 JSON이 아님: " + clean(re.sub(r"<[^>]+>", " ", text))[:160]
 
 

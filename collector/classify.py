@@ -39,10 +39,14 @@ def classify(item: dict, source: dict) -> dict:
     kind = source.get("kind", "notice")
 
     apply = hits(title, r["apply"])
+    if kind != "bid":  # 입찰 게시판은 엑셀대로 [공모]·[사전공개]·사업공고 등 기본 목록만
+        apply += [w for w in hits(title, r.get("applyExtra", [])) if w not in apply]
     topic = hits(title, r["topic"])
     target = hits(full, r["target"])
     ulsan = hits(full if source.get("group") != "울산" else title, r["ulsan"])
     excl = hits(title, r["exclude"])
+    # 엑셀 '울산 — 주제 가점': 제목의 석유화학·비축·에너지·산업단지·협의체는 주제처럼 친다 ('울산' 자체는 제외)
+    topic_like = topic or [w for w in hits(title, r["ulsan"]) if w != "울산"]
 
     # '공모전'·'선정결과'처럼 포함 키워드를 품은 제외 단어 때문에 생기는 중복 표시 정리
     if "공모전" in excl and apply == ["공모"]:
@@ -56,11 +60,11 @@ def classify(item: dict, source: dict) -> dict:
                 grade = "참고"
     elif kind == "press":
         if hits(title, r["pressStart"]) or apply:
-            grade = "참고" if (topic or apply) else "일반"
+            grade = "참고" if (topic_like or apply) else "일반"
     else:
-        if apply and topic and target:
+        if apply and topic_like and target:
             grade = "A"
-        elif apply and topic:
+        elif apply and topic_like:
             grade = "B"
         elif apply:
             grade = "참고"
