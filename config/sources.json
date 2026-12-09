@@ -1,5 +1,5 @@
 {
-  "_comment": "모니터링 대상 목록. 'AI공모사업_모니터링_대상목록_20261208.xlsx'의 '모니터링 대상' 시트 1~23번을 옮긴 것입니다. enabled를 false로 바꾸면 수집에서 빠집니다. parser는 collector/parsers.py의 함수 이름입니다.",
+  "_comment": "모니터링 대상 목록. 'AI공모사업_모니터링_대상목록_20261208.xlsx'의 '모니터링 대상' 시트 1~23번을 옮긴 것입니다. enabled를 false로 바꾸면 수집에서 빠집니다. parser는 collector/parsers.py의 함수 이름입니다. fastFail이 true인 게시판은 GitHub 서버(해외)에서 접속이 막히는 것으로 확인되어, 재시도 없이 빨리 넘어갑니다(국내에서 실행하면 정상 수집).",
   "sources": [
     {
       "id": "nia-notice", "no": 1, "priority": "A", "group": "부처·전담기관",
@@ -42,7 +42,7 @@
       "note": "공공부문 AI 사업 공모 착수 보도."
     },
     {
-      "id": "klid-conprj", "no": 6, "priority": "A", "group": "부처·전담기관",
+      "id": "klid-conprj", "no": 6, "fastFail": true, "priority": "A", "group": "부처·전담기관",
       "org": "KLID", "orgFull": "한국지역정보개발원", "board": "알림마당 > 공모사업정보",
       "url": "https://www.klid.or.kr/open/bbs.do?PID=conPrj",
       "method": "HTML 게시판", "parser": "klid_bbs", "params": {"pid": "conPrj"},
@@ -154,7 +154,7 @@
       "note": "타 기관 사업설명회·공모 안내 공유. 상단 고정 공지 5개."
     },
     {
-      "id": "uipa-biz", "no": 20, "priority": "C", "group": "울산",
+      "id": "uipa-biz", "no": 20, "fastFail": true, "priority": "C", "group": "울산",
       "org": "UIPA", "orgFull": "울산정보산업진흥원", "board": "알림마당 > 사업공고",
       "url": "https://uipa.or.kr/webuser/business/list.html",
       "method": "HTML 게시판", "parser": "uipa_bbs", "params": {},
@@ -162,7 +162,7 @@
       "note": "AI·SW·ICT 지원사업 공고."
     },
     {
-      "id": "max-uipa", "no": 21, "priority": "C", "group": "울산",
+      "id": "max-uipa", "no": 21, "fastFail": true, "priority": "C", "group": "울산",
       "org": "UIPA", "orgFull": "울산정보산업진흥원", "board": "울산제조AX포털 > 커뮤니티 > 사업공고",
       "url": "https://max.uipa.or.kr/community_06.html",
       "method": "HTML 게시판", "parser": "max_uipa", "params": {},

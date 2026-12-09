@@ -1,0 +1,634 @@
+"""사이트별 목록 파서.
+
+각 파서는 parse_xxx(source, opts) -> list[dict] 형태이며, dict는 아래 키를 가진다.
+  nid      : 사이트 안에서의 글 번호 (중복 판별용, 필수)
+  title    : 제목 (필수)
+  url      : 상세 주소 (필수)
+  date     : 게시일 YYYY-MM-DD (모르면 None)
+  period   : 접수기간 문자열 (있으면)
+  state    : 접수중/마감 같은 상태 (있으면)
+  dept     : 담당부서·기관 (있으면)
+  noticeNo : 공고번호 (있으면)
+  summary  : 요약 (있으면, 짧게)
+  pinned   : 상단 고정 공지 여부
+  detail   : 상세 본문을 읽을 때 쓸 정보 (선택)
+
+사이트 구조가 바뀌어 목록이 0건이 되면 ParseError를 내서 '수집 현황'에 실패로 드러나게 한다.
+(0건인데 성공으로 보이면 아무도 모른 채 수집이 멈추기 때문)
+"""
+from __future__ import annotations
+
+import html as htmllib
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
+
+import feedparser
+from bs4 import BeautifulSoup
+
+from .net import fetch
+
+KST = timezone(timedelta(hours=9))
+
+
+class ParseError(Exception):
+    pass
+
+
+class NeedsKey(Exception):
+    """인증키가 없어 수집할 수 없음 (오류가 아니라 설정 필요 상태)."""
+
+
+# ───────────────────────── 공통 도우미 ─────────────────────────
+
+def clean(s) -> str:
+    if s is None:
+        return ""
+    if not isinstance(s, str):
+        s = s.get_text(" ", strip=True)
+    s = htmllib.unescape(htmllib.unescape(s))
+    s = s.replace("\xa0", " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+_DATE_RES = [
+    re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})"),
+    re.compile(r"(?<!\d)(\d{2})\.(\d{2})\.(\d{2})(?!\d)"),  # 25.09.23
+]
+
+
+def norm_date(s) -> str | None:
+    s = clean(s)
+    if not s:
+        return None
+    for i, rx in enumerate(_DATE_RES):
+        m = rx.search(s)
+        if m:
+            y, mo, d = m.groups()
+            y = int(y) + (2000 if i == 1 else 0)
+            try:
+                return datetime(int(y), int(mo), int(d)).strftime("%Y-%m-%d")
+            except ValueError:
+                return None
+    return None
+
+
+def soup_of(resp) -> BeautifulSoup:
+    return BeautifulSoup(resp.content, "lxml")
+
+
+def strip_jsession(url: str) -> str:
+    return re.sub(r";jsessionid=[^?#]*", "", url)
+
+
+def qs(url: str, key: str) -> str | None:
+    v = parse_qs(urlparse(url).query).get(key)
+    return v[0] if v else None
+
+
+def js_args(s: str | None) -> list[str]:
+    """onclick="fn('a','b')" 에서 ['a','b']를 꺼낸다."""
+    if not s:
+        return []
+    m = re.search(r"\(([^)]*)\)", s)
+    if not m:
+        return []
+    return [a.strip().strip("'\"") for a in m.group(1).split(",")]
+
+
+def pages(source, default=1) -> int:
+    return int(source.get("params", {}).get("pages") or os.environ.get("COLLECT_PAGES_OVERRIDE") or default)
+
+
+def require(items: list, source) -> list:
+    if not items:
+        raise ParseError("목록에서 글을 하나도 찾지 못함 (사이트 구조가 바뀌었거나 접속이 막힘)")
+    return items
+
+
+def _dedupe(items: list[dict]) -> list[dict]:
+    seen, out = set(), []
+    for it in items:
+        if it["nid"] in seen:
+            continue
+        seen.add(it["nid"])
+        out.append(it)
+    return out
+
+
+# ───────────────────────── 파서 ─────────────────────────
+
+def nia_bbs(source, opts):
+    """NIA 공지사항·입찰공고(List.do)와 인공지능정부본부(ListBusiness.do)."""
+    p = source["params"]
+    base = "https://www.nia.or.kr/site/nia_kor/ex/bbs/"
+    items = []
+    n_pages = 1 if p.get("business") else pages(source, opts.get("pages", 2))
+    for page in range(1, n_pages + 1):
+        if p.get("business"):
+            url = f"{base}ListBusiness.do?businessMnCd={p['business']}"
+        else:
+            url = f"{base}List.do?cbIdx={p['cbIdx']}&pageIndex={page}"
+        s = soup_of(fetch(url))
+        for li in s.select("li"):
+            a = li.find("a", onclick=re.compile(r"doBbsFView"), recursive=False)
+            if not a:
+                continue
+            args = js_args(a.get("onclick"))
+            if len(args) < 2:
+                continue
+            cb, bc = args[0], args[1]
+            parent = args[3] if len(args) > 3 and args[3] else bc
+            subj = li.select_one("span.subject")
+            title = clean(subj) if subj else clean(a.get("title", ""))
+            title = re.sub(r"\s*(첨부파일 (있음|없음)|new)\s*$", "", title)
+            title = re.sub(r"\s*첨부파일 (있음|없음)\s*", " ", title).replace(" new", "").strip()
+            src = li.select_one("span.src")
+            writer = li.select_one("span.writer")
+            ems = writer.find_all("em") if writer else []
+            items.append({
+                "nid": f"{cb}-{bc}",
+                "title": title,
+                "url": f"{base}View.do?cbIdx={cb}&bcIdx={bc}&parentSeq={parent}",
+                "date": norm_date(src) if src else norm_date(li),
+                "dept": clean(ems[-1]) if ems else None,
+                "pinned": "nia_noti" in (li.get("class") or []),
+                "detail": {"selector": "div.detail_type01 div.con_area"},
+            })
+    return require(_dedupe(items), source)
+
+
+def rss(source, opts):
+    feed = source["params"]["feed"]
+    r = fetch(feed)
+    d = feedparser.parse(r.content)
+    items = []
+    for e in d.entries:
+        link = (e.get("link") or "").replace("http://www.kisa.or.kr", "https://www.kisa.or.kr")
+        nid = qs(link, "nttSeqNo") or qs(link, "postSeq") or link
+        summary = clean(re.sub(r"<[^>]+>", " ", htmllib.unescape(e.get("summary", ""))))
+        summary = re.sub(r"<!--.*?-->", " ", summary)
+        summary = re.sub(r"\{\s*\"documentPr\".*", "", summary).strip()
+        it = {
+            "nid": str(nid),
+            "title": clean(e.get("title")),
+            "url": link,
+            "date": norm_date(e.get("published", "")),
+            "summary": summary[:400] or None,
+            "body": summary[:6000] or None,
+        }
+        if "kisa.or.kr" in link:
+            it["detail"] = {"selector": "div.board_detail_contents"}
+        items.append(it)
+    return require(items, source)
+
+
+def mois_bbs(source, opts):
+    p = source["params"]
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 2)) + 1):
+        url = ("https://www.mois.go.kr/frt/bbs/type010/commonSelectBoardList.do"
+               f"?bbsId={p['bbsId']}&pageIndex={page}")
+        s = soup_of(fetch(url))
+        for tr in s.select("table tbody tr"):
+            a = tr.find("a", href=re.compile(r"nttId="))
+            if not a:
+                continue
+            href = strip_jsession(urljoin(url, a["href"]))
+            tds = tr.find_all("td")
+            items.append({
+                "nid": qs(href, "nttId"),
+                "title": clean(a),
+                "url": href,
+                "date": norm_date(tr),
+                "dept": clean(tds[3]) if len(tds) > 3 else None,
+                "detail": {"selector": "#print_area div.desc_pc, #print_area div.desc"},
+            })
+    return require(_dedupe(items), source)
+
+
+def klid_bbs(source, opts):
+    pid = source["params"]["pid"]
+    url = f"https://www.klid.or.kr/open/bbs.do?PID={pid}"
+    s = soup_of(fetch(url))
+    items = []
+    for tr in s.select("table tbody tr"):
+        a = tr.find("a", onclick=re.compile(r"footerOnDetail"))
+        if not a:
+            continue
+        args = js_args(a.get("onclick"))
+        if len(args) < 2:
+            continue
+        items.append({
+            "nid": args[1],
+            "title": clean(a),
+            "url": f"https://www.klid.or.kr/open/selectBoardDetail.do?PID={args[0]}&bbsSeq={args[1]}",
+            "date": norm_date(tr),
+        })
+    return require(items, source)
+
+
+def motir_bbs(source, opts):
+    code = source["params"]["code"]
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 2)) + 1):
+        url = f"https://www.motir.go.kr/kor/article/{code}?pageIndex={page}"
+        s = soup_of(fetch(url))
+        for tr in s.select("table tbody tr"):
+            a = tr.find("a", href=re.compile(r"/view"))
+            if not a:
+                continue
+            m = re.search(r"/kor/article/([^/]+)/(\d+)/view", a["href"])
+            if not m:
+                continue
+            tds = tr.find_all("td")
+            items.append({
+                "nid": m.group(2),
+                "title": clean(a),
+                "url": f"https://www.motir.go.kr/kor/article/{m.group(1)}/{m.group(2)}/view",
+                "date": norm_date(tr),
+                "noticeNo": clean(tds[0]) if tds else None,
+                "dept": clean(tds[2]) if len(tds) > 2 else None,
+                "detail": {"selector": "div.detail-cont"},
+            })
+    return require(_dedupe(items), source)
+
+
+def pps_bbs(source, opts):
+    key = source["params"]["key"]
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 1)) + 1):
+        url = f"https://www.pps.go.kr/kor/bbs/list.do?key={key}&pageIndex={page}"
+        s = soup_of(fetch(url))
+        for tr in s.select("table tbody tr"):
+            a = tr.find("a", onclick=re.compile(r"goView"))
+            if not a:
+                continue
+            args = js_args(a.get("onclick"))
+            if not args:
+                continue
+            tds = tr.find_all("td")
+            items.append({
+                "nid": args[0],
+                "title": clean(a),
+                "url": f"https://www.pps.go.kr/kor/bbs/view.do?key={key}&bbsSn={args[0]}",
+                "date": norm_date(tr),
+                "dept": clean(tds[3]) if len(tds) > 3 else None,
+                "detail": {"selector": "#brdContent, div.pcont"},
+            })
+    return require(_dedupe(items), source)
+
+
+def ulsan_bbs(source, opts):
+    p = source["params"]
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 3)) + 1):
+        url = (f"https://www.ulsan.go.kr/u/rep/bbs/list.ulsan?bbsId={p['bbsId']}&mId={p['mId']}"
+               f"&page={page}")
+        s = soup_of(fetch(url))
+        for tr in s.select("table tbody tr"):
+            a = tr.find("a", href=re.compile(r"dataId="))
+            if not a:
+                continue
+            data_id = qs(urljoin(url, a["href"]), "dataId")
+            tds = tr.find_all("td")
+            items.append({
+                "nid": data_id,
+                "title": clean(a),
+                "url": (f"https://www.ulsan.go.kr/u/rep/bbs/view.ulsan?bbsId={p['bbsId']}"
+                        f"&mId={p['mId']}&dataId={data_id}"),
+                "date": norm_date(tr),
+                "dept": clean(tds[2]) if len(tds) > 2 else None,
+                "detail": {"selector": "#bbsAreaDiv"},
+            })
+    return require(_dedupe(items), source)
+
+
+def nipa_bbs(source, opts):
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 1)) + 1):
+        url = "https://www.nipa.kr/home/2-2" + (f"?curPage={page}" if page > 1 else "")
+        s = soup_of(fetch(url))
+        for tr in s.select("table tbody tr"):
+            a = tr.find("a", href=re.compile(r"/home/2-2/\d+"))
+            if not a:
+                continue
+            tds = tr.find_all("td", recursive=False)
+            biz = tr.select_one("span.box")
+            period = tr.select_one("span.bco")
+            items.append({
+                "nid": a["href"].rstrip("/").split("/")[-1],
+                "title": clean(a),
+                "url": urljoin("https://www.nipa.kr", a["href"]),
+                "date": norm_date(tds[-1]) if tds else None,
+                "state": clean(tds[1]) if len(tds) > 1 else None,
+                "period": clean(period).replace("신청기간 :", "").strip() if period else None,
+                "summary": ("사업명: " + clean(biz)) if biz else None,
+            })
+    return require(_dedupe(items), source)
+
+
+def iris(source, opts):
+    p = source["params"]
+    list_url = "https://www.iris.go.kr/contents/retrieveBsnsAncmBtinSituListView.do"
+    page_html = fetch(list_url)
+    s = soup_of(page_html)
+    form = s.find("form", id="bsnsAncmBtinSituListForm")
+    base = {i.get("name"): i.get("value", "") for i in form.find_all("input") if i.get("name")} if form else {}
+    hdr = {"X-Requested-With": "XMLHttpRequest", "Referer": list_url}
+    items = []
+    label = {"ancmPre": "공고예고", "ancmIng": "접수중", "ancmEnd": "마감"}
+    for tab in p.get("tabs", ["ancmIng"]):
+        for page in range(1, int(p.get("pages", 1)) + 1):
+            data = dict(base, ancmPrg=tab, pageIndex=str(page))
+            r = fetch("https://www.iris.go.kr/contents/retrieveBsnsAncmBtinSituList.do",
+                      method="POST", data=data, headers=hdr)
+            j = r.json()
+            rows = j.get("listBsnsAncmBtinSitu") or []
+            for d in rows:
+                period = None
+                if d.get("rcveStrDe") or d.get("rcveEndDe"):
+                    period = f"{d.get('rcveStrDe', '')} ~ {d.get('rcveEndDe', '')}".replace(".", "-")
+                items.append({
+                    "nid": d["ancmId"],
+                    "title": clean(d.get("ancmTl")),
+                    "url": (f"https://www.iris.go.kr/contents/retrieveBsnsAncmView.do"
+                            f"?ancmId={d['ancmId']}&ancmPrg={tab}"),
+                    "date": norm_date(d.get("ancmDe")),
+                    "period": period,
+                    "state": label.get(tab) or clean(d.get("rcveSttSeNmLst")),
+                    "dept": " · ".join(x for x in [clean(d.get("blngGovdSeNm")), clean(d.get("sorgnNm"))] if x),
+                    "noticeNo": clean(d.get("ancmNo")) or None,
+                    "summary": ("공모유형: " + clean(d.get("pbofrTpSeNmLst"))) if d.get("pbofrTpSeNmLst") else None,
+                })
+            pi = j.get("paginationInfo") or {}
+            if page >= int(pi.get("totalPageCount") or 1):
+                break
+    return require(_dedupe(items), source)
+
+
+def kicox_bbs(source, opts):
+    board = source["params"]["board"]
+    url = f"https://www.kicox.or.kr/boardList/{board}"
+    s = soup_of(fetch(url))
+    items = []
+    for tr in s.select("table tbody tr"):
+        a = tr.find("a", onclick=re.compile(r"bbsArticleDet"))
+        if not a:
+            continue
+        args = js_args(a.get("onclick"))
+        if not args:
+            continue
+        cont = tr.select_one("td.cont")
+        items.append({
+            "nid": args[0],
+            "title": clean(cont or a),
+            "url": f"https://www.kicox.or.kr/boardDetail/{board}?bbsSeq={args[0]}",
+            "date": norm_date(tr.select_one("td.b_date") or tr),
+            "detail": {"selector": "div.detPage"},
+        })
+    return require(_dedupe(items), source)
+
+
+def kiat(source, opts):
+    board = source["params"]["board_id"]
+    list_page = f"https://www.kiat.or.kr/front/board/boardContentsListPage.do?board_id={board}"
+    s = soup_of(fetch(list_page))
+    form = s.find("form", id="listFrm")
+    data = {}
+    if form:
+        for i in form.find_all(["input", "select"]):
+            if i.get("name"):
+                data[i["name"]] = i.get("value", "")
+    data.update({"board_id": board, "miv_pageNo": "1", "miv_pageSize": "20"})
+    r = fetch("https://www.kiat.or.kr/front/board/boardContentsListAjax.do", method="POST", data=data,
+              headers={"X-Requested-With": "XMLHttpRequest", "Referer": list_page})
+    s2 = soup_of(r)
+    items = []
+    for tr in s2.select("tr"):
+        a = tr.find("a", href=re.compile(r"contentsView"))
+        if not a:
+            continue
+        cid = js_args(a["href"])[0]
+        tds = [clean(td) for td in tr.find_all("td")]
+        items.append({
+            "nid": cid,
+            "title": clean(a),
+            "url": f"https://www.kiat.or.kr/front/board/boardContentsView.do?board_id={board}&contents_id={cid}",
+            "date": norm_date(tds[2]) if len(tds) > 2 else None,
+            "period": tds[3].replace("~", " ~ ") if len(tds) > 3 and tds[3] else None,
+            "state": tds[4] if len(tds) > 4 and tds[4] else None,
+            "detail": {"selector": "div.view_area"},
+        })
+    return require(_dedupe(items), source)
+
+
+UTP_STATE = {"1": "접수중", "2": "접수전", "3": "마감"}
+
+
+def utp_ancmt(source, opts):
+    ref = "https://www.utp.or.kr/include/contents.php?mnuno=M0000018&menu_group=1&sno=0102"
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 2)) + 1):
+        r = fetch("https://www.utp.or.kr/proc/re_ancmt/list.php",
+                  params={"task": "list", "page": page, "s_state": "", "sear": ""},
+                  headers={"X-Requested-With": "XMLHttpRequest", "Referer": ref})
+        j = r.json()
+        if j.get("code") != "OK":
+            raise ParseError(f"울산TP 목록 응답 오류: {j.get('msg')}")
+        for d in j.get("data") or []:
+            items.append({
+                "nid": str(d["seq"]),
+                "title": clean(d.get("title")),
+                "url": f"{ref}&task=view&seq={d['seq']}",
+                "date": norm_date(d.get("created_dt")),
+                "period": f"{(d.get('apply_start_dt') or '')[:10]} ~ {(d.get('apply_end_dt') or '')[:10]}",
+                "state": UTP_STATE.get(str(d.get("status"))),
+                "pinned": d.get("is_gonggi") == "Y",
+                "detail": {"utp_seq": str(d["seq"])},
+            })
+    return require(_dedupe(items), source)
+
+
+def utp_board(source, opts):
+    bo = source["params"]["bo_table"]
+    url = f"https://www.utp.or.kr/board/board.php?bo_table={bo}&menu_group=4&sno=0401"
+    s = soup_of(fetch(url))
+    items = []
+    for tr in s.select("table tbody tr"):
+        a = tr.find("a", href=re.compile(r"wr_id="))
+        if not a:
+            continue
+        href = urljoin(url, a["href"])
+        wr = qs(href, "wr_id")
+        tds = tr.find_all("td")
+        items.append({
+            "nid": wr,
+            "title": clean(a),
+            "url": f"https://www.utp.or.kr/board/board.php?bo_table={bo}&wr_id={wr}",
+            "date": norm_date(tr),
+            "dept": clean(tds[2]) if len(tds) > 2 else None,
+            "pinned": bool(tds and clean(tds[0]) == "공지"),
+            "detail": {"selector": "#bo_v_con, #bo_v_atc, div.view_content"},
+        })
+    return require(_dedupe(items), source)
+
+
+def uipa_bbs(source, opts):
+    url = "https://uipa.or.kr/webuser/business/list.html"
+    s = soup_of(fetch(url))
+    items = []
+    for tr in s.select("table tbody tr"):
+        a = tr.find("a", href=re.compile(r"bd_id="))
+        if not a:
+            continue
+        bd = qs(urljoin(url, a["href"]), "bd_id")
+        tds = [clean(td) for td in tr.find_all("td")]
+        items.append({
+            "nid": bd,
+            "title": clean(a),
+            "url": f"https://uipa.or.kr/webuser/business/view.html?bd_id={bd}",
+            "date": norm_date(tr),
+            "dept": tds[1] if len(tds) > 1 else None,
+            "state": tds[-1] if tds else None,
+            "detail": {"selector": "div.total_cont_wrap, div.view_cont, div.board_view"},
+        })
+    return require(items, source)
+
+
+def max_uipa(source, opts):
+    url = "https://max.uipa.or.kr/community_06.html"
+    s = soup_of(fetch(url))
+    items = []
+    # 표가 아니라 <li class="list_body"> 목록 구조
+    for tr in s.select(".list_body"):
+        a = tr.find("a", href=re.compile(r"bid="))
+        if not a:
+            continue
+        bid = qs(urljoin(url, a["href"]), "bid")
+        items.append({
+            "nid": bid,
+            "title": clean(a),
+            "url": ("https://max.uipa.or.kr/community_06.html?query=view&page=1&table=LimBo"
+                    f"&botype=LIS_B01_06&page_num=10&bid={bid}"),
+            "date": norm_date(tr),
+            "detail": {"selector": "#view_table"},
+        })
+    return require(_dedupe(items), source)
+
+
+def bizinfo(source, opts):
+    """기업마당 지원사업정보 API. https://www.bizinfo.go.kr/web/lay1/program/S1T175C174/apiDetail.do"""
+    p = source["params"]
+    key = os.environ.get(p.get("keyEnv", "BIZINFO_API_KEY"), "").strip()
+    if not key:
+        raise NeedsKey(f"인증키 미등록 — GitHub Secrets에 {p.get('keyEnv')}를 등록하면 수집됩니다")
+    items = []
+    for tag in p.get("hashtags") or [""]:
+        params = {"crtfcKey": key, "dataType": "json", "searchCnt": p.get("count", 100)}
+        if tag:
+            params["hashtags"] = tag
+        r = fetch("https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do", params=params)
+        try:
+            j = r.json()
+        except ValueError:
+            raise ParseError("기업마당 응답이 JSON이 아님: " + clean(r.text)[:120])
+        rows = j.get("jsonArray") or j.get("items") or []
+        if isinstance(rows, dict):
+            rows = rows.get("item") or []
+        if not rows and j.get("reqErr"):
+            raise ParseError("기업마당 오류: " + clean(j.get("reqErr")))
+        for d in rows:
+            link = d.get("pblancUrl") or ""
+            if link and link.startswith("/"):
+                link = "https://www.bizinfo.go.kr" + link
+            items.append({
+                "nid": str(d.get("pblancId") or link or d.get("pblancNm")),
+                "title": clean(d.get("pblancNm")),
+                "url": link or source["url"],
+                "date": norm_date(d.get("creatPnttm")),
+                "period": clean(d.get("reqstBeginEndDe")) or None,
+                "dept": " · ".join(x for x in [clean(d.get("jrsdInsttNm")), clean(d.get("excInsttNm"))] if x) or None,
+                "summary": clean(re.sub(r"<[^>]+>", " ", d.get("bsnsSumryCn") or ""))[:400] or None,
+                "body": clean(re.sub(r"<[^>]+>", " ", d.get("bsnsSumryCn") or ""))[:6000] or None,
+            })
+    return require(_dedupe(items), source)
+
+
+def g2b(source, opts):
+    """조달청 나라장터 입찰공고정보서비스(공공데이터포털 15129394) — 용역 공고를 공고명 키워드로 검색."""
+    p = source["params"]
+    # 공공데이터포털은 인증키를 Encoding/Decoding 두 형태로 주는데, 어느 쪽을 넣어도 되도록 한 번 풀어서 쓴다
+    key = unquote(os.environ.get(p.get("keyEnv", "DATA_GO_KR_SERVICE_KEY"), "").strip())
+    if not key:
+        raise NeedsKey(f"인증키 미등록 — GitHub Secrets에 {p.get('keyEnv')}를 등록하면 수집됩니다")
+    now = datetime.now(KST)
+    start = (now - timedelta(days=int(p.get("days", 3)))).strftime("%Y%m%d0000")
+    end = now.strftime("%Y%m%d2359")
+    items = []
+    base = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoServcPPSSrch"
+    for kw in p.get("keywords") or ["인공지능"]:
+        params = {"serviceKey": key, "pageNo": 1, "numOfRows": 100, "inqryDiv": 1, "type": "json",
+                  "inqryBgnDt": start, "inqryEndDt": end, "bidNtceNm": kw}
+        r = fetch(base, params=params, ok_status=(200,))
+        try:
+            j = r.json()
+        except ValueError:
+            raise ParseError("나라장터 응답이 JSON이 아님: " + clean(r.text)[:160])
+        body = (j.get("response") or {}).get("body") or {}
+        header = (j.get("response") or {}).get("header") or {}
+        if header.get("resultCode") not in (None, "00", "0"):
+            raise ParseError(f"나라장터 오류 {header.get('resultCode')}: {header.get('resultMsg')}")
+        rows = body.get("items") or []
+        if isinstance(rows, dict):
+            rows = rows.get("item") or []
+        if isinstance(rows, dict):
+            rows = [rows]
+        for d in rows:
+            no = f"{d.get('bidNtceNo', '')}-{d.get('bidNtceOrd', '')}"
+            items.append({
+                "nid": no,
+                "title": clean(d.get("bidNtceNm")),
+                "url": d.get("bidNtceDtlUrl") or d.get("bidNtceUrl") or source["url"],
+                "date": norm_date(d.get("bidNtceDt")),
+                "period": (f"{clean(d.get('bidBeginDt'))} ~ {clean(d.get('bidClseDt'))}"
+                           if d.get("bidClseDt") else None),
+                "dept": " · ".join(x for x in [clean(d.get("ntceInsttNm")), clean(d.get("dminsttNm"))] if x) or None,
+                "noticeNo": no,
+                "summary": (f"추정가격 {d.get('presmptPrce')}원" if d.get("presmptPrce") else None),
+            })
+    # 0건일 수 있는 검색형 API라 require를 쓰지 않음
+    return _dedupe(items)
+
+
+PARSERS = {name: fn for name, fn in globals().items()
+           if callable(fn) and name in {
+               "nia_bbs", "rss", "mois_bbs", "klid_bbs", "motir_bbs", "pps_bbs", "ulsan_bbs", "nipa_bbs",
+               "iris", "kicox_bbs", "kiat", "utp_ancmt", "utp_board", "uipa_bbs", "max_uipa", "bizinfo", "g2b"}}
+
+
+# ───────────────────────── 상세 본문 ─────────────────────────
+
+def fetch_detail(item: dict) -> str | None:
+    """상세 페이지 본문 텍스트(최대 6000자). 실패하면 None."""
+    det = item.get("detail") or {}
+    if det.get("utp_seq"):
+        r = fetch("https://www.utp.or.kr/proc/re_ancmt/list.php",
+                  params={"task": "getItem", "seq": det["utp_seq"]},
+                  headers={"X-Requested-With": "XMLHttpRequest"})
+        j = r.json()
+        d = j.get("data") or {}
+        parts = [d.get("outline"), d.get("supported_target"), d.get("content")]
+        return clean(re.sub(r"<[^>]+>", " ", " ".join(x for x in parts if x)))[:6000] or None
+    sel = det.get("selector")
+    if not sel:
+        return None
+    r = fetch(item["url"], retries=1)
+    s = soup_of(r)
+    for t in s(["script", "style", "noscript"]):
+        t.decompose()
+    el = s.select_one(sel)
+    if el is None:
+        return None
+    return clean(el)[:6000] or None

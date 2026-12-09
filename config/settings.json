@@ -1,0 +1,12 @@
+{
+  "_comment": "수집·저장 설정. 용량(maxDataMB)을 넘으면 게시일이 가장 오래된 공고부터 지워 pruneToRatio 비율까지 줄입니다.",
+  "maxDataMB": 300,
+  "pruneToRatio": 0.85,
+  "runsKeep": 400,
+  "prunedIdsKeep": 100000,
+  "detailPerRun": 150,
+  "detailPerSource": 12,
+  "schedule": "매일 13:00 (한국시간)",
+  "timezone": "Asia/Seoul",
+  "failAlertThreshold": 3
+}

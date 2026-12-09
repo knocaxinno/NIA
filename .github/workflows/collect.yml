@@ -1,0 +1,145 @@
+name: 공고 수집
+
+# 매일 13:00(한국시간)에 23개 게시판을 수집하고, 결과를 data 브랜치에 저장한 뒤 사이트를 다시 배포합니다.
+# - 수동 실행: Actions 탭 > 공고 수집 > Run workflow (사이트의 '지금 수집' 버튼도 같은 실행을 요청합니다)
+# - main에 코드를 올리면: 수집 없이 사이트만 다시 배포합니다.
+# 데이터는 data 브랜치에 '커밋 하나'만 남기는 방식(강제 푸시)으로 저장해 저장소 용량이 계속 커지지 않습니다.
+run-name: ${{ github.event_name == 'schedule' && '공고 수집 (자동)' || github.event_name == 'push' && '사이트 배포 (코드 변경)' || inputs.deploy_only && '사이트 배포 (수동)' || inputs.only != '' && format('공고 수집 (수동 · {0})', inputs.only) || '공고 수집 (수동)' }}
+
+on:
+  schedule:
+    - cron: "0 4 * * *"   # UTC 04:00 = 한국시간 13:00. GitHub 사정으로 수 분~수십 분 늦게 시작될 수 있습니다.
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "특정 게시판만 수집 (config/sources.json의 id, 쉼표로 여러 개). 비우면 전체"
+        required: false
+        type: string
+        default: ""
+      deploy_only:
+        description: "수집하지 않고 사이트만 다시 배포"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "status.html"
+      - "assets/**"
+      - "config/**"
+      - ".github/workflows/collect.yml"
+
+permissions:
+  contents: write   # data 브랜치 저장
+  pages: write      # 사이트 배포
+  id-token: write
+
+# 수집이 겹치면 데이터가 꼬이므로 한 번에 하나씩 차례로 실행합니다.
+concurrency:
+  group: collect-and-deploy
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      fail_count: ${{ steps.collect.outputs.fail_count }}
+      alert: ${{ steps.collect.outputs.alert }}
+      threshold: ${{ steps.collect.outputs.threshold }}
+    env:
+      DEPLOY_ONLY: ${{ github.event_name == 'push' || inputs.deploy_only == true }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 이전 데이터 가져오기 (data 브랜치)
+        run: |
+          mkdir -p data
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch --depth=1 origin data
+            git archive FETCH_HEAD | tar -x -C data
+            echo "이전 데이터: $(find data/items -name '*.json' 2>/dev/null | wc -l)개 월 파일"
+          else
+            echo "data 브랜치가 아직 없습니다 (첫 수집)."
+          fi
+
+      - uses: actions/setup-python@v5
+        if: env.DEPLOY_ONLY != 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 패키지 설치
+        if: env.DEPLOY_ONLY != 'true'
+        run: pip install -r requirements.txt
+
+      - name: 공고 수집
+        id: collect
+        if: env.DEPLOY_ONLY != 'true'
+        env:
+          DATA_DIR: data
+          COLLECT_ONLY: ${{ inputs.only }}
+          BIZINFO_API_KEY: ${{ secrets.BIZINFO_API_KEY }}
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: python -m collector.collect
+
+      - name: 데이터 저장 (data 브랜치)
+        if: env.DEPLOY_ONLY != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd data
+          cat > README.md <<'EOF'
+          # 수집 데이터 (자동 생성)
+          이 브랜치는 '공고 수집' 워크플로가 매번 통째로 덮어씁니다. 직접 고치지 마세요.
+          - items/YYYY-MM.json : 게시일 기준 월별 공고 (한 줄에 한 건)
+          - meta.json : 요약·게시판별 상태·용량
+          - runs.json : 실행 기록
+          - pruned_ids.json : 용량 한도로 지운 공고 (다시 '신규'로 잡히지 않도록)
+          EOF
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "수집 데이터 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (실행 #${GITHUB_RUN_NUMBER})"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" push -q -f "https://github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/data
+          rm -rf .git README.md
+          echo "data 브랜치 저장 완료 ($(du -sh . | cut -f1))"
+
+      - name: 사이트 파일 만들기
+        run: |
+          mkdir -p _site
+          cp index.html status.html _site/
+          cp -r assets config _site/
+          if [ -f data/meta.json ]; then cp -r data _site/data; fi
+          BUILD="${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
+          sed -i "s/__BUILD__/${BUILD}/g" _site/*.html _site/assets/*.js
+          touch _site/.nojekyll
+          du -sh _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  # 수집 실패(해외 차단·키 없음 제외)가 기준 이상이면 실행을 '실패'로 표시해 GitHub 알림 메일이 가게 합니다.
+  alert:
+    needs: [collect, deploy]
+    if: needs.collect.outputs.alert == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::수집 실패 게시판이 ${{ needs.collect.outputs.fail_count }}곳입니다 (기준 ${{ needs.collect.outputs.threshold }}곳). 사이트의 '수집 현황'에서 원인을 확인하세요."
+          exit 1

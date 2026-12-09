@@ -12,3 +12,9 @@ venv/
 .DS_Store
 Thumbs.db
 /tmp/
+
+# 로컬 미리보기 설정
+.claude/
+_site/
+# 수집 데이터는 main이 아니라 data 브랜치에 저장됩니다 (로컬 실행 결과가 실수로 커밋되지 않도록)
+/data/
