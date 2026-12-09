@@ -2,8 +2,9 @@
 
 공공기관이 국비를 확보할 수 있는 **AI 공모사업 공고**를 부처·전담기관·울산 지역 지원기관의 게시판 **23곳**에서 매일 모아 보여주는 사이트입니다.
 
-- 사이트: **https://knocaxinno.github.io/NIA/** (저장소를 옮기면 주소가 바뀝니다. 아래 '담당자 인계' 참고)
-- 수집 현황: https://knocaxinno.github.io/NIA/status.html
+- 사이트: **https://knocaxinno.github.io/notice_collector/** (저장소 이름을 바꾸거나 옮기면 주소가 바뀝니다. 아래 '담당자 인계' 참고)
+- 수집 현황: https://knocaxinno.github.io/notice_collector/status.html
+- 저장소: https://github.com/knocaxinno/notice_collector
 - 수집 대상: `AI공모사업_모니터링_대상목록_20261208.xlsx`의 '모니터링 대상' 시트 1~23번 → [`config/sources.json`](config/sources.json)
 - 등급 기준: 같은 엑셀의 '키워드' 시트 → [`config/keywords.json`](config/keywords.json)
 
@@ -210,7 +211,9 @@ GitHub Actions 서버는 해외(미국)에 있습니다. 아래 3곳은 **국내
 ## 6. 담당자 인계
 
 1. **저장소 넘기기**: 담당자 계정(또는 기관 Organization)으로 *Settings → General → Transfer ownership*. 또는 담당자를 *Collaborators*로 추가.
-   - 옮기면 사이트 주소가 `https://<새 소유자>.github.io/NIA/`로 바뀝니다. 다음 수집부터 '지금 수집' 버튼도 새 저장소를 자동으로 가리킵니다.
+   - 옮기거나 저장소 이름을 바꾸면 사이트 주소가 `https://<소유자>.github.io/<저장소 이름>/`으로 바뀌고, **예전 주소는 연결되지 않습니다**(GitHub가 넘겨주지 않음). 바뀐 주소를 쓰는 사람들에게 알려 주세요.
+   - '지금 수집' 버튼은 지금 열린 사이트 주소에서 저장소를 알아내므로 따로 고칠 것이 없습니다. 이 README의 주소만 고치면 됩니다.
+   - 이 PC에서 작업하던 사본은 `git remote set-url origin https://github.com/<소유자>/<저장소 이름>.git`으로 주소를 바꿉니다(바꾸지 않아도 GitHub가 한동안 넘겨주긴 함).
    - 옮긴 뒤 *Settings → Pages*의 Source가 **GitHub Actions**인지, *Secrets*가 남아 있는지 확인하세요.
 2. **알림 메일 받는 사람**: GitHub는 예약 실행 실패 알림을 **워크플로의 cron 줄을 마지막으로 고친 사람**에게 보냅니다. 담당자가 알림을 받으려면 담당자 계정으로 `collect.yml`의 cron 줄을 한 번 고쳐 커밋하세요(시간을 바꾸지 않으려면 주석만 바꿔도 됩니다).
 3. **API 키 2개**를 담당자 명의로 발급받아 Secrets에 등록 (4장).

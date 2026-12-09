@@ -91,13 +91,14 @@ export async function loadBase() {
   return { meta, sources, byId };
 }
 
-// 저장소 이름: meta.repo → <user>.github.io/<repo> 주소에서 추론
+// 저장소 이름: 지금 보고 있는 <user>.github.io/<repo> 주소가 가장 정확하다 (저장소 이름을 바꾸거나 옮기면 주소도 바뀜).
+// 그 밖의 곳(내 PC 미리보기 등)에서는 마지막 수집이 기록한 meta.repo를 쓴다.
 export function repoInfo(meta) {
-  if (meta?.repo) { const [owner, name] = meta.repo.split('/'); return { owner, name }; }
   const m = location.hostname.match(/^([^.]+)\.github\.io$/);
   const seg = location.pathname.split('/').filter(Boolean)[0];
-  if (m && seg) return { owner: m[1], name: seg };
-  return { owner: 'knocaxinno', name: 'NIA' };
+  if (m && seg && !seg.includes('.')) return { owner: m[1], name: seg };
+  if (meta?.repo) { const [owner, name] = meta.repo.split('/'); return { owner, name }; }
+  return { owner: 'knocaxinno', name: 'notice_collector' };
 }
 
 // ── 토스트 ──
