@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -40,11 +41,39 @@ def make_summary(title: str, body: str | None) -> str | None:
     """본문 앞부분을 요약으로. 본문이 제목으로 시작하면 제목은 뺀다."""
     if not body:
         return None
-    b = body.strip()
+    b = SEP_RUN.sub(" ", body).strip()          # '------', '======' 같은 구분선 제거
+    b = re.sub(r"\s{2,}", " ", b)
     t = (title or "").strip()
     if t and b.startswith(t):
         b = b[len(t):].lstrip(" -:·")
     return b[:300] or None
+
+
+SEP_RUN = re.compile(r"[-=_─━·*~]{4,}")
+# 예전 선택자로 읽어 게시판 머리글(제목·작성일·조회수·첨부)이 요약에 섞인 경우. 찾으면 비우고 본문을 다시 읽는다.
+NOISY_SUMMARY = {
+    "ulsan-press": re.compile(r"^\[대표홈페이지\]|^보도자료 상세보기"),
+    "kiat-biz": re.compile(r"게시글 내용입니다"),
+    "kicox-notice": re.compile(r"^등록일 \d{4}-\d{2}-\d{2} 조회수"),
+}
+
+
+def repair_summaries(items: dict) -> int:
+    """저장된 요약 정리: 구분선 제거, 머리글이 섞인 요약은 비우고 다음 수집 때 본문을 다시 읽도록 표시."""
+    n = 0
+    for it in items.values():
+        s = it.get("summary")
+        if not s:
+            continue
+        rx = NOISY_SUMMARY.get(it.get("src"))
+        if rx and rx.search(s):
+            it.pop("summary", None)
+            it["needDetail"] = True
+            n += 1
+        elif SEP_RUN.search(s):
+            it["summary"] = re.sub(r"\s{2,}", " ", SEP_RUN.sub(" ", s)).strip()[:300] or None
+            n += 1
+    return n
 
 
 def error_status(exc: Exception) -> tuple[str, str]:
@@ -87,6 +116,9 @@ def main(argv=None) -> int:
     today = started.strftime("%Y-%m-%d")
     pruned_set = set(store.pruned_ids)
     opts = {"pages": args.pages} if args.pages else {}
+    fixed = repair_summaries(store.items)
+    if fixed:
+        print(f"🧽 저장된 요약 {fixed}건 정리 (머리글이 섞인 요약은 본문을 다시 읽음)")
 
     # 키워드 규칙이 바뀌었으면 기존 공고도 다시 분류
     rh = rules_hash(ROOT)

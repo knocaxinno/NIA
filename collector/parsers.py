@@ -300,7 +300,7 @@ def ulsan_bbs(source, opts):
                         f"&mId={p['mId']}&dataId={data_id}"),
                 "date": norm_date(tr),
                 "dept": clean(tds[2]) if len(tds) > 2 else None,
-                "detail": {"selector": "#bbsAreaDiv"},
+                "detail": {"selector": "#bbsAreaDiv table.tbl_bd_view, #bbsAreaDiv", "label": "내용"},
             })
     return require(_dedupe(items), source)
 
@@ -386,7 +386,7 @@ def kicox_bbs(source, opts):
             "title": clean(cont or a),
             "url": f"https://www.kicox.or.kr/boardDetail/{board}?bbsSeq={args[0]}",
             "date": norm_date(tr.select_one("td.b_date") or tr),
-            "detail": {"selector": "div.detPage"},
+            "detail": {"selector": "div.detPage div.tbody, div.detPage"},
         })
     return require(_dedupe(items), source)
 
@@ -419,7 +419,7 @@ def kiat(source, opts):
             "date": norm_date(tds[2]) if len(tds) > 2 else None,
             "period": tds[3].replace("~", " ~ ") if len(tds) > 3 and tds[3] else None,
             "state": tds[4] if len(tds) > 4 and tds[4] else None,
-            "detail": {"selector": "div.view_area"},
+            "detail": {"selector": "div.view_area div.viewTypeA_contents, div.view_area"},
         })
     return require(_dedupe(items), source)
 
@@ -650,7 +650,19 @@ def fetch_detail(item: dict) -> str | None:
     s = soup_of(r)
     for t in s(["script", "style", "noscript"]):
         t.decompose()
-    el = s.select_one(sel)
+    # 쉼표로 여러 개를 주면 '앞에 적은 것부터' 찾는다 (문서 순서가 아니라 우선순위)
+    el = None
+    for one in sel.split(","):
+        el = s.select_one(one.strip())
+        if el is not None:
+            break
     if el is None:
         return None
+    # label: 표 형식 상세(제목·작성일·첨부·내용 …)에서 해당 칸(th) 옆의 값(td)만 본문으로 쓴다
+    if det.get("label"):
+        th = next((x for x in el.find_all("th") if clean(x) == det["label"]), None)
+        td = th.find_next_sibling("td") if th else None
+        if td is None:
+            return None
+        el = td
     return clean(el)[:6000] or None
