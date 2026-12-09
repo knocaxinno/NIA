@@ -680,6 +680,11 @@ PARSERS = {name: fn for name, fn in globals().items()
 
 def fetch_detail(item: dict) -> str | None:
     """상세 페이지 본문 텍스트(최대 6000자). 실패하면 None."""
+    return fetch_detail_ex(item)[0]
+
+
+def fetch_detail_ex(item: dict, want_files: bool = False) -> tuple[str | None, str, list[str]]:
+    """(본문, 첨부파일 글자, 읽은 첨부 종류). want_files면 상세 페이지의 HWP·HWPX·PDF 첨부도 읽는다."""
     det = item.get("detail") or {}
     if det.get("utp_seq"):
         r = fetch("https://www.utp.or.kr/proc/re_ancmt/list.php",
@@ -691,16 +696,22 @@ def fetch_detail(item: dict) -> str | None:
             j = None
         d = (j.get("data") if isinstance(j, dict) else None) or {}
         if not isinstance(d, dict):
-            return None
+            return None, "", []
         parts = [d.get("outline"), d.get("supported_target"), d.get("content")]
-        return clean(re.sub(r"<[^>]+>", " ", " ".join(x for x in parts if x)))[:6000] or None
+        return clean(re.sub(r"<[^>]+>", " ", " ".join(x for x in parts if x)))[:6000] or None, "", []
     sel = det.get("selector")
-    if not sel:
-        return None
+    if not sel and not (want_files and item.get("url", "").startswith("http")):
+        return None, "", []
     r = fetch(item["url"], retries=1)
     s = soup_of(r)
     for t in s(["script", "style", "noscript"]):
         t.decompose()
+    ftext, kinds = "", []
+    if want_files:
+        from .attach import read_files
+        ftext, kinds = read_files(s, r.url or item["url"])
+    if not sel:
+        return None, ftext, kinds
     # 쉼표로 여러 개를 주면 '앞에 적은 것부터' 찾는다 (문서 순서가 아니라 우선순위)
     el = None
     for one in sel.split(","):
@@ -708,12 +719,12 @@ def fetch_detail(item: dict) -> str | None:
         if el is not None:
             break
     if el is None:
-        return None
+        return None, ftext, kinds
     # label: 표 형식 상세(제목·작성일·첨부·내용 …)에서 해당 칸(th) 옆의 값(td)만 본문으로 쓴다
     if det.get("label"):
         th = next((x for x in el.find_all("th") if clean(x) == det["label"]), None)
         td = th.find_next_sibling("td") if th else None
         if td is None:
-            return None
+            return None, ftext, kinds
         el = td
-    return clean(el)[:6000] or None
+    return clean(el)[:6000] or None, ftext, kinds

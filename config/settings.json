@@ -6,18 +6,23 @@
   "prunedIdsKeep": 100000,
   "detailPerRun": 150,
   "detailPerSource": 30,
+  "_attach": "첨부파일(HWP·HWPX·PDF)을 읽을 공고 수 한도(실행 1회). 공모 유형+주제가 맞는 B 후보만 읽어 공고문에 공공기관이 신청 대상인지 확인합니다(엑셀 개발 유의사항).",
+  "attachPerRun": 40,
   "schedule": "매일 13:00 (한국시간)",
   "timezone": "Asia/Seoul",
   "failAlertThreshold": 3,
-
   "_window": "windowHours: 수집 시점부터 몇 시간 전까지 올라온 글만 새로 저장할지. 게시판은 날짜만 알려주므로 '그 시각이 속한 날짜' 이후 글을 받습니다(24시간이면 어제·오늘 날짜 글). 직전 수집이 실패해 마지막 성공이 24시간보다 오래됐으면 그때부터 받아 빠지는 글이 없게 하되, catchUpMaxDays일까지만.",
   "windowHours": 24,
   "catchUpMaxDays": 7,
-
   "_retry": "수집에 실패한 게시판(해외 차단·키 필요 제외)만 retryDelaySec초 뒤 retryAttempts번 다시 시도합니다. 그래도 실패하면 1시간 뒤(14:00) '실패 경로 재수집' 실행이 한 번 더 시도합니다.",
   "retryAttempts": 1,
   "retryDelaySec": 120,
-
   "_dedup": "중복 판단: 원문 주소가 같거나, 제목이 같고(띄어쓰기·괄호·기호 무시) 게시일 차이가 dupWindowDays일 이내면 같은 공고로 보고 한 번만 보여줍니다. 통합 API(기업마당·나라장터)보다 기관 게시판 글을 대표로 씁니다.",
-  "dupWindowDays": 3
+  "dupWindowDays": 3,
+  "_mail": "새 공고 메일 알림에 넣을 등급. GitHub Secrets에 MAIL_USERNAME·MAIL_PASSWORD·MAIL_TO가 있어야 보냅니다(README 참고).",
+  "mailGrades": [
+    "A",
+    "B",
+    "참고"
+  ]
 }

@@ -32,6 +32,25 @@ def hits(text: str, words: list[str]) -> list[str]:
     return out
 
 
+_ELIGIBLE = re.compile(r"대상|자격|신청|참여|주관|수요|컨소시엄|실증|지원기관|가능")
+_NEGATIVE = re.compile(r"제외|불가|할\s*수\s*없|배제|제한|해당하지\s*않|참여\s*못")
+
+
+def context_hits(text: str, words: list[str], width: int = 60) -> list[str]:
+    """첨부파일처럼 긴 글에서는 '공공기관'이 법령 이름·제외 조건 등으로도 나오므로,
+    신청 자격·참여 대상 같은 말 근처에 있고 '제외·불가' 같은 말이 없을 때만 친다."""
+    out = []
+    if not text:
+        return out
+    for w in words:
+        for m in _rx(w).finditer(text):
+            win = text[max(0, m.start() - width): m.end() + width]
+            if _ELIGIBLE.search(win) and not _NEGATIVE.search(win):
+                out.append(w)
+                break
+    return out
+
+
 def classify(item: dict, source: dict) -> dict:
     r = rules()
     title = item.get("title") or ""
@@ -43,6 +62,9 @@ def classify(item: dict, source: dict) -> dict:
         apply += [w for w in hits(title, r.get("applyExtra", [])) if w not in apply]
     topic = hits(title, r["topic"])
     target = hits(full, r["target"])
+    for w in context_hits(item.get("files") or "", r["target"]):   # 첨부파일 글자 (엑셀: 첨부 포함 본문에서 대상 확인)
+        if w not in target:
+            target.append(w)
     ulsan = hits(full if source.get("group") != "울산" else title, r["ulsan"])
     excl = hits(title, r["exclude"])
     # 엑셀 '울산 — 주제 가점': 제목의 석유화학·비축·에너지·산업단지·협의체는 주제처럼 친다 ('울산' 자체는 제외)

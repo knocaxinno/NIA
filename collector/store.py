@@ -20,7 +20,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ITEM_KEYS = ("id", "src", "title", "url", "date", "period", "state", "dept", "noticeNo", "summary",
-             "pinned", "first", "seen", "grade", "kw", "pub", "ul", "base", "needDetail", "dupOf")
+             "pinned", "first", "seen", "grade", "kw", "pub", "ul", "base", "needDetail", "dupOf", "att")
 
 
 def dumps_items(items: list[dict]) -> str:

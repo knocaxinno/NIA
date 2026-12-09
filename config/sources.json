@@ -173,7 +173,7 @@
       "id": "bizinfo", "no": 22, "priority": "D", "group": "통합 API",
       "org": "기업마당", "orgFull": "기업마당(중소벤처기업부)", "board": "지원사업 정보 API",
       "url": "https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/list.do",
-      "method": "API (인증키 필요)", "parser": "bizinfo", "params": {"keyEnv": "BIZINFO_API_KEY", "hashtags": ["울산"], "count": 100},
+      "method": "API (인증키 필요)", "parser": "bizinfo", "params": {"keyEnv": "BIZINFO_API_KEY", "hashtags": ["울산"], "count": 500},
       "types": "참고", "kind": "api", "enabled": true,
       "note": "인증키(crtfcKey) 발급 후 GitHub Secrets에 BIZINFO_API_KEY로 등록해야 동작."
     },

@@ -31,7 +31,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import net, parsers
+from . import net, notify, parsers
 from .classify import classify
 from .dedup import mark_duplicates
 from .net import FetchError
@@ -166,19 +166,36 @@ class Collector:
         self.opts = opts
         self.detail_budget = detail_budget
         self.per_source_detail = int(settings.get("detailPerSource", 30))
+        # 첨부파일(HWP·HWPX·PDF)을 읽을 공고 수 한도. B 등급 후보(공모 유형+주제)만 읽어 A(공공기관 대상)인지 가린다
+        self.att_budget = int(settings.get("attachPerRun", 40)) if detail_budget > 0 else 0
         self.pruned = set(store.pruned_ids)
         self.meta_sources = store.meta.get("sources") or {}
 
-    def classify_into(self, it: dict, src: dict, body: str | None) -> None:
-        c = classify({**it, "body": body}, src)
+    def classify_into(self, it: dict, src: dict, body: str | None, files: str = "") -> None:
+        c = classify({**it, "body": body, "files": files}, src)
         it.update(grade=c["grade"], kw=c["kw"], pub=c["forPublic"], ul=c["ulsan"])
 
-    def read_detail(self, raw: dict, iid: str) -> str | None:
+    def read_detail(self, raw: dict, iid: str, want_files: bool = False) -> tuple[str | None, str, list[str] | None]:
+        """(본문, 첨부 글자, 읽은 첨부 종류 — 첨부를 안 봤으면 None)."""
+        want_files = want_files and self.att_budget > 0
         try:
-            return parsers.fetch_detail(raw)
+            body, ftext, kinds = parsers.fetch_detail_ex(raw, want_files)
         except Exception as e:  # noqa: BLE001
             print(f"  · 상세 읽기 실패 {iid}: {net.redact(str(e))[:120]}")
-            return None
+            return None, "", None
+        if want_files:
+            self.att_budget -= 1
+            if kinds:
+                print(f"  · 첨부 {len(kinds)}개 읽음 ({', '.join(kinds)}) {iid}")
+        return body, ftext, (kinds if want_files else None)
+
+    @staticmethod
+    def wants_files(src: dict, it: dict) -> bool:
+        """첨부를 읽을 만한 공고: 게시판·입찰 공고이고 공모 유형+주제가 맞아(B 후보) 대상만 모르는 경우."""
+        if src.get("kind") not in ("notice", "bid"):
+            return False
+        c = classify(it, src)
+        return c["grade"] in ("A", "B") and not c["kw"]["target"]
 
     def run(self, src: dict) -> dict:
         """게시판 하나 수집. 반환값은 실행 기록(runs.json)에 들어가는 결과."""
@@ -233,18 +250,22 @@ class Collector:
                     res["old"] += 1
                     continue
                 body = raw.get("body")
+                it = {k: raw.get(k) for k in ("title", "url", "date", "period", "state", "dept",
+                                                "noticeNo", "summary", "pinned")}
                 need_detail = bool(raw.get("detail"))
-                if need_detail and self.detail_budget > 0 and used_detail < self.per_source_detail:
-                    body = self.read_detail(raw, iid) or body
+                want_files = self.wants_files(src, {**it, "body": body})
+                ftext, kinds = "", None
+                if (need_detail or want_files) and self.detail_budget > 0 and used_detail < self.per_source_detail:
+                    b, ftext, kinds = self.read_detail(raw, iid, want_files)
+                    body = b or body
                     self.detail_budget -= 1
                     used_detail += 1
                     need_detail = False
-                it = {k: raw.get(k) for k in ("title", "url", "date", "period", "state", "dept",
-                                                "noticeNo", "summary", "pinned")}
                 if not it.get("summary") and body:
                     it["summary"] = make_summary(it.get("title"), body)
-                it.update(id=iid, src=src["id"], first=today, seen=today, needDetail=need_detail or None)
-                self.classify_into(it, src, body)
+                it.update(id=iid, src=src["id"], first=today, seen=today, needDetail=need_detail or None,
+                          att=len(kinds) if kinds is not None else None)
+                self.classify_into(it, src, body, ftext)
                 store.items[iid] = it
                 res["_new_ids"].append(iid)
             else:
@@ -262,23 +283,31 @@ class Collector:
                     old_target = (cur.get("kw") or {}).get("target", [])
                     self.classify_into(cur, src, raw.get("body") or " ".join(old_target))
                     res["updated"] += 1
-        # 지난번에 못 읽은 상세 본문 채우기 (목록에 아직 보이는 글만)
+        # 지난번에 못 읽은 상세 본문 채우기, 첨부를 아직 안 본 B 등급 공고의 첨부 읽기 (목록에 아직 보이는 글만)
+        raw_by_id = {f"{src['id']}:{r['nid']}": r for r in got}
         for it in list(store.items.values()):
             if self.detail_budget <= 0 or used_detail >= self.per_source_detail:
                 break
-            if it["src"] == src["id"] and it.get("needDetail"):
-                raw = next((r for r in got if f"{src['id']}:{r['nid']}" == it["id"]), None)
-                if raw is None or not raw.get("detail"):
-                    it.pop("needDetail", None)
-                    continue
-                body = self.read_detail(raw, it["id"])
-                if body:
-                    if not it.get("summary"):
-                        it["summary"] = make_summary(it.get("title"), body)
-                    self.classify_into(it, src, body)
+            if it["src"] != src["id"]:
+                continue
+            want_files = it.get("att") is None and self.att_budget > 0 and self.wants_files(src, it)
+            if not (it.get("needDetail") or want_files):
+                continue
+            raw = raw_by_id.get(it["id"])
+            if raw is None or not (raw.get("detail") or want_files):
                 it.pop("needDetail", None)
-                self.detail_budget -= 1
-                used_detail += 1
+                continue
+            body, ftext, kinds = self.read_detail(raw, it["id"], want_files)
+            if body and not it.get("summary"):
+                it["summary"] = make_summary(it.get("title"), body)
+            if kinds is not None:
+                it["att"] = len(kinds)
+            if body or ftext:
+                old_target = " ".join((it.get("kw") or {}).get("target", []))
+                self.classify_into(it, src, " ".join(x for x in (body, old_target) if x), ftext)
+            it.pop("needDetail", None)
+            self.detail_budget -= 1
+            used_detail += 1
 
 
 def main(argv=None) -> int:
@@ -368,6 +397,7 @@ def main(argv=None) -> int:
     # 중복 표시 (전체를 다시 계산) → 이번에 받은 글을 '신규' / '중복'으로 나눈다
     group_of = mark_duplicates(store.items, src_by_id, int(settings.get("dupWindowDays", 3)))
     all_new = {i for r in results.values() for i in r["_new_ids"]}
+    fresh_ids: list[str] = []          # 이번에 처음 보는 공고(중복 제외) → 메일 알림
     for r in results.values():
         for iid in r.pop("_new_ids"):
             members = group_of.get(iid, [iid])
@@ -376,6 +406,7 @@ def main(argv=None) -> int:
                 r["dup"] += 1
             else:
                 r["new"] += 1
+                fresh_ids.append(iid)
     res_list = [results[s["id"]] for s in sources]
 
     prev_sources = (store.meta.get("sources") or {})
@@ -467,6 +498,15 @@ def main(argv=None) -> int:
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
+    # 새 공고 메일 (MAIL_* Secrets가 있을 때만)
+    if notify.configured():
+        repo = os.environ.get("GITHUB_REPOSITORY") or store.meta.get("repo") or ""
+        owner, _, name = repo.partition("/")
+        site = f"https://{owner}.github.io/{name}/" if owner and name else ""
+        fresh = sorted((store.items[i] for i in fresh_ids if i in store.items),
+                       key=lambda it: ({"A": 0, "B": 1}.get(it.get("grade"), 2), it.get("src", "")))
+        mail = notify.build(fresh, src_by_id, site, finished.strftime("%Y-%m-%d"), settings.get("mailGrades", ["A", "B", "참고"]))
+        print("✉️ " + (notify.send(*mail) if mail else "알릴 새 공고가 없어 메일을 보내지 않았습니다"))
     threshold = int(settings.get("failAlertThreshold", 3))
     output(skipped="false", fail_count=run["fail"], new_count=run["new"],
            alert="true" if run["fail"] >= threshold else "false", threshold=threshold)
