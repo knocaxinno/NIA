@@ -25,7 +25,7 @@ def main() -> int:
         if s["parser"] == "bizinfo":
             url = "https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do"
         if s["parser"] == "g2b":
-            url = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoServc"
+            url = s["params"].get("endpoint") or "https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02"
         t = time.time()
         try:
             r = net.fetch(url, retries=1, timeout=25, ok_status=(200, 401))

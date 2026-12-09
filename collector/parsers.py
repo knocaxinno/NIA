@@ -620,6 +620,9 @@ def bizinfo(source, opts):
     return _dedupe(items)
 
 
+G2B_ENDPOINT = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02"
+
+
 def g2b(source, opts):
     """조달청 나라장터 입찰공고정보서비스(공공데이터포털 15129394) — 용역 공고를 공고명 키워드로 검색."""
     p = source["params"]
@@ -631,7 +634,9 @@ def g2b(source, opts):
     start = (now - timedelta(days=int(p.get("days", 3)))).strftime("%Y%m%d0000")
     end = now.strftime("%Y%m%d2359")
     items = []
-    base = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoServcPPSSrch"
+    # 활용신청한 서비스의 주소여야 한다. 공공데이터포털 마이페이지 > 활용신청 상세의 End Point + 상세기능 이름
+    # (예전 주소 BidPublicInfoService/…PPSSrch 는 같은 키로 부르면 SERVICE_KEY_IS_NOT_REGISTERED_ERROR)
+    base = p.get("endpoint") or G2B_ENDPOINT
     # 엑셀 명세: 'AI·인공지능·NIA로 거르면' → 공고명 키워드 검색 + 공고기관(NIA 등) 검색
     queries = [("bidNtceNm", kw) for kw in (p.get("keywords") or ["인공지능"])]
     queries += [("ntceInsttNm", inst) for inst in (p.get("institutions") or [])]
