@@ -27,13 +27,17 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 import feedparser
 from bs4 import BeautifulSoup
 
-from .net import fetch
+from .net import FetchError, fetch
 
 KST = timezone(timedelta(hours=9))
 
 
 class ParseError(Exception):
     pass
+
+
+class ApiError(ParseError):
+    """공공 API가 돌려준 오류 (인증키·활용신청 문제 등). 메시지를 그대로 보여 준다."""
 
 
 class NeedsKey(Exception):
@@ -535,6 +539,33 @@ def max_uipa(source, opts):
     return require(_dedupe(items), source)
 
 
+_DATA_GO_KR_ERR = {
+    "SERVICE_KEY_IS_NOT_REGISTERED_ERROR": "인증키가 아직 등록되지 않음 — 발급·활용신청 직후에는 1~2시간(길면 하루) 걸릴 수 있습니다. 활용신청한 API가 맞는지도 확인하세요",
+    "SERVICE_ACCESS_DENIED_ERROR": "이 API에 대한 활용신청(승인)이 없음 — 공공데이터포털에서 해당 API를 활용신청하세요",
+    "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR": "하루 호출 한도 초과",
+    "DEADLINE_HAS_EXPIRED_ERROR": "활용 기간 만료 — 공공데이터포털에서 연장 신청",
+    "UNREGISTERED_IP_ERROR": "등록되지 않은 IP — 활용신청의 IP 제한을 해제하세요",
+}
+
+
+def _api_fetch(name: str, url: str, params: dict):
+    """공공 API 호출. 인증 문제(401/403 등)를 '해외 차단'으로 오인하지 않게 별도 메시지로 바꾼다."""
+    try:
+        return fetch(url, params=params, ok_status=(200,), retries=1)
+    except FetchError as e:
+        msg = str(e)
+        if re.search(r"HTTP (401|403)", msg):
+            raise ApiError(f"{name} 인증 오류({msg}) — 인증키가 맞는지, 활용신청이 승인됐는지 확인하세요") from None
+        raise
+
+
+def _api_error_text(name: str, text: str) -> str:
+    for code, why in _DATA_GO_KR_ERR.items():
+        if code in text:
+            return f"{name} 오류 {code}: {why}"
+    return f"{name} 응답이 JSON이 아님: " + clean(re.sub(r"<[^>]+>", " ", text))[:160]
+
+
 def bizinfo(source, opts):
     """기업마당 지원사업정보 API. https://www.bizinfo.go.kr/web/lay1/program/S1T175C174/apiDetail.do"""
     p = source["params"]
@@ -546,16 +577,19 @@ def bizinfo(source, opts):
         params = {"crtfcKey": key, "dataType": "json", "searchCnt": p.get("count", 100)}
         if tag:
             params["hashtags"] = tag
-        r = fetch("https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do", params=params)
+        r = _api_fetch("기업마당", "https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do", params)
         try:
             j = r.json()
         except ValueError:
-            raise ParseError("기업마당 응답이 JSON이 아님: " + clean(r.text)[:120])
+            raise ApiError(_api_error_text("기업마당", r.text)) from None
+        if isinstance(j, list):
+            j = {"jsonArray": j}
         rows = j.get("jsonArray") or j.get("items") or []
         if isinstance(rows, dict):
             rows = rows.get("item") or []
         if not rows and j.get("reqErr"):
-            raise ParseError("기업마당 오류: " + clean(j.get("reqErr")))
+            raise ApiError("기업마당 오류: " + clean(j.get("reqErr")))
+        print(f"  · 기업마당 {('#' + tag) if tag else '전체'}: {len(rows)}건")
         for d in rows:
             link = d.get("pblancUrl") or ""
             if link and link.startswith("/"):
@@ -588,20 +622,21 @@ def g2b(source, opts):
     for kw in p.get("keywords") or ["인공지능"]:
         params = {"serviceKey": key, "pageNo": 1, "numOfRows": 100, "inqryDiv": 1, "type": "json",
                   "inqryBgnDt": start, "inqryEndDt": end, "bidNtceNm": kw}
-        r = fetch(base, params=params, ok_status=(200,))
+        r = _api_fetch("나라장터", base, params)
         try:
             j = r.json()
         except ValueError:
-            raise ParseError("나라장터 응답이 JSON이 아님: " + clean(r.text)[:160])
+            raise ApiError(_api_error_text("나라장터", r.text)) from None
         body = (j.get("response") or {}).get("body") or {}
         header = (j.get("response") or {}).get("header") or {}
         if header.get("resultCode") not in (None, "00", "0"):
-            raise ParseError(f"나라장터 오류 {header.get('resultCode')}: {header.get('resultMsg')}")
+            raise ApiError(f"나라장터 오류 {header.get('resultCode')}: {header.get('resultMsg')}")
         rows = body.get("items") or []
         if isinstance(rows, dict):
             rows = rows.get("item") or []
         if isinstance(rows, dict):
             rows = [rows]
+        print(f"  · 나라장터 '{kw}': {len(rows)}건 (전체 {body.get('totalCount', '?')}건, {start[:8]}~{end[:8]})")
         for d in rows:
             no = f"{d.get('bidNtceNo', '')}-{d.get('bidNtceOrd', '')}"
             items.append({

@@ -90,8 +90,8 @@ def repair_summaries(items: dict) -> int:
 
 
 def error_status(exc: Exception) -> tuple[str, str]:
-    """예외를 (상태, 사람이 읽을 메시지)로 바꾼다."""
-    msg = str(exc)
+    """예외를 (상태, 사람이 읽을 메시지)로 바꾼다. 메시지에 인증키가 섞이지 않게 가린다."""
+    msg = net.redact(str(exc))
     if isinstance(exc, parsers.NeedsKey):
         return "needs_key", msg
     if isinstance(exc, FetchError):
@@ -99,6 +99,8 @@ def error_status(exc: Exception) -> tuple[str, str]:
         if "403" in msg or "connecttimeout" in low or "timed out" in low or "connection refused" in low:
             return "blocked", "접속 거부/시간 초과 — GitHub 서버(해외)에서의 접속을 막는 것으로 보임: " + msg[:200]
         return "fail", "접속 실패: " + msg[:300]
+    if isinstance(exc, parsers.ApiError):
+        return "fail", msg[:300]
     if isinstance(exc, parsers.ParseError):
         return "fail", "목록 해석 실패: " + msg[:300]
     return "fail", f"{type(exc).__name__}: {msg[:300]}"
@@ -175,7 +177,7 @@ class Collector:
         try:
             return parsers.fetch_detail(raw)
         except Exception as e:  # noqa: BLE001
-            print(f"  · 상세 읽기 실패 {iid}: {str(e)[:120]}")
+            print(f"  · 상세 읽기 실패 {iid}: {net.redact(str(e))[:120]}")
             return None
 
     def run(self, src: dict) -> dict:
@@ -196,7 +198,7 @@ class Collector:
         except Exception as e:  # noqa: BLE001
             res["status"], res["error"] = error_status(e)
             if res["status"] == "fail" and not isinstance(e, (FetchError, parsers.ParseError)):
-                traceback.print_exc()
+                print(net.redact(traceback.format_exc()))
         finally:
             net.RETRIES, net.TIMEOUT = saved_net[0], saved_net[1]
             if saved_net[2] is None:

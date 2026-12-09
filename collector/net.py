@@ -16,7 +16,8 @@ import socket
 import subprocess
 import time
 from dataclasses import dataclass
-from urllib.parse import urlencode, urlparse
+import re
+from urllib.parse import quote, quote_plus, unquote, urlencode, urlparse
 
 import requests
 import urllib3
@@ -44,6 +45,26 @@ HOST_INTERVAL = float(os.environ.get("FETCH_HOST_INTERVAL", "0.8"))
 
 class FetchError(Exception):
     pass
+
+
+# 인증키가 오류 메시지(요청 주소 포함)에 섞여 공개 로그·data 브랜치에 남지 않도록 가린다
+_SECRET_PARAM = re.compile(r"((?:service_?key|crtfc_?key|api_?key|auth_?key|access_?token)=)[^&\s'\"<>)]+", re.I)
+SECRET_ENVS = ("BIZINFO_API_KEY", "DATA_GO_KR_SERVICE_KEY")
+
+
+def redact(text) -> str:
+    if text is None:
+        return text
+    out = _SECRET_PARAM.sub(r"\1***", str(text))
+    for name in SECRET_ENVS:
+        v = os.environ.get(name, "").strip()
+        if len(v) < 6:
+            continue
+        raw = unquote(v)
+        for form in sorted({v, raw, quote(raw, safe=""), quote_plus(raw), quote(raw)}, key=len, reverse=True):
+            if form:
+                out = out.replace(form, "***")
+    return out
 
 
 @dataclass
@@ -164,4 +185,4 @@ def fetch(url: str, *, method: str = "GET", params: dict | None = None, data: di
             errors.append(f"curl HTTP {r.status}")
         except Exception as e:  # noqa: BLE001
             errors.append(f"curl {str(e)[:150]}")
-    raise FetchError(" / ".join(errors[-4:]))
+    raise FetchError(redact(" / ".join(errors[-4:])))
