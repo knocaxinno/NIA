@@ -3,15 +3,19 @@ name: 공고 수집
 # 매일 13:00(한국시간)에 23개 게시판에서 '24시간 이내' 글을 수집하고, 결과를 data 브랜치에 저장한 뒤 사이트를 다시 배포합니다.
 # - 실패한 게시판은 같은 실행 안에서 2분 뒤 한 번 더 시도하고, 그래도 실패하면 14:00 '실패 경로 재수집'이 그 게시판만 다시 수집합니다.
 #   (14:00 실행은 실패한 게시판이 없으면 저장·배포 없이 바로 끝납니다)
+# - GitHub 예약 실행은 정각에 몰려 늦거나 빠지기도 해서, 13:41·14:41에 '보조' 예약을 하나씩 더 걸었습니다.
+#   보조 실행은 앞 실행이 이미 했으면 바로 끝납니다 (수집: 오늘 13시 무렵 전체 수집이 있으면 / 재수집: 실패한 게시판이 없으면).
 # - 수동 실행: Actions 탭 > 공고 수집 > Run workflow (사이트의 '지금 수집' 버튼도 같은 실행을 요청합니다)
 # - main에 코드를 올리면: 수집 없이 사이트만 다시 배포합니다.
 # 데이터는 data 브랜치에 '커밋 하나'만 남기는 방식(강제 푸시)으로 저장해 저장소 용량이 계속 커지지 않습니다.
-run-name: ${{ github.event_name == 'schedule' && github.event.schedule == '0 5 * * *' && '실패 경로 재수집 (자동)' || github.event_name == 'schedule' && '공고 수집 (자동)' || github.event_name == 'push' && '사이트 배포 (코드 변경)' || inputs.deploy_only && '사이트 배포 (수동)' || inputs.retry_failed && '실패 경로 재수집 (수동)' || inputs.only != '' && format('공고 수집 (수동 · {0})', inputs.only) || '공고 수집 (수동)' }}
+run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '0 5 * * *' || github.event.schedule == '41 5 * * *') && '실패 경로 재수집 (자동)' || github.event_name == 'schedule' && github.event.schedule == '41 4 * * *' && '공고 수집 (자동 · 보조)' || github.event_name == 'schedule' && '공고 수집 (자동)' || github.event_name == 'push' && '사이트 배포 (코드 변경)' || inputs.deploy_only && '사이트 배포 (수동)' || inputs.retry_failed && '실패 경로 재수집 (수동)' || inputs.only != '' && format('공고 수집 (수동 · {0})', inputs.only) || '공고 수집 (수동)' }}
 
 on:
   schedule:
     - cron: "0 4 * * *"   # UTC 04:00 = 한국시간 13:00 정기 수집. GitHub 사정으로 수 분~수십 분 늦게 시작될 수 있습니다.
+    - cron: "41 4 * * *"  # 13:41 보조: 13:00 예약이 늦거나 빠졌을 때만 수집 (이미 했으면 바로 종료)
     - cron: "0 5 * * *"   # UTC 05:00 = 한국시간 14:00 오늘 실패한 게시판만 재수집 (없으면 바로 종료)
+    - cron: "41 5 * * *"  # 14:41 보조: 14:00 재수집이 빠졌을 때 대비 (실패한 게시판이 없으면 바로 종료)
   workflow_dispatch:
     inputs:
       only:
@@ -59,7 +63,9 @@ jobs:
       skipped: ${{ steps.collect.outputs.skipped }}
     env:
       DEPLOY_ONLY: ${{ github.event_name == 'push' || inputs.deploy_only == true }}
-      RETRY_FAILED: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || inputs.retry_failed == true }}
+      RETRY_FAILED: ${{ (github.event_name == 'schedule' && (github.event.schedule == '0 5 * * *' || github.event.schedule == '41 5 * * *')) || inputs.retry_failed == true }}
+      ONCE_DAILY: ${{ github.event_name == 'schedule' }}
+      SCHEDULE_BACKUP: ${{ github.event_name == 'schedule' && (github.event.schedule == '41 4 * * *' || github.event.schedule == '41 5 * * *') }}
     steps:
       - uses: actions/checkout@v4
 

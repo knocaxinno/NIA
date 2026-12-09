@@ -184,4 +184,6 @@ def summarize_days(items: dict) -> tuple[dict, dict, Counter]:
 
 def env_trigger() -> str:
     ev = os.environ.get("GITHUB_EVENT_NAME", "")
+    if ev == "schedule" and os.environ.get("SCHEDULE_BACKUP", "").lower() == "true":
+        return "자동(보조 예약)"
     return {"schedule": "자동(예약)", "workflow_dispatch": "수동"}.get(ev, ev or "로컬")

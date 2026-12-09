@@ -316,6 +316,9 @@ def main(argv=None) -> int:
     ap.add_argument("--retry-failed", action="store_true",
                     default=os.environ.get("RETRY_FAILED", "").lower() in ("1", "true", "yes"),
                     help="오늘 실패한 게시판만 다시 수집")
+    ap.add_argument("--once-daily", action="store_true",
+                    default=os.environ.get("ONCE_DAILY", "").lower() in ("1", "true", "yes"),
+                    help="오늘 정기 수집 시각 이후 전체 수집을 이미 했으면 건너뜀 (예약 실행·보조 예약 실행용)")
     ap.add_argument("--data-dir", default=os.environ.get("DATA_DIR", str(ROOT / "data")))
     ap.add_argument("--no-detail", action="store_true")
     ap.add_argument("--no-retry", action="store_true", help="실패 시 같은 실행 안에서 다시 시도하지 않음")
@@ -343,6 +346,19 @@ def main(argv=None) -> int:
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                 f.write("".join(f"{k}={v}\n" for k, v in kv.items()))
+
+    # 예약 실행은 13:00(정기)과 13:41(보조) 두 번 걸려 있다. GitHub 예약이 늦거나 건너뛰는 경우를 대비한 것으로,
+    # 둘 중 먼저 시작한 것만 수집하고 나머지는 건너뛴다 (그 사이 손으로 돌린 전체 수집도 같은 것으로 본다)
+    if args.once_daily and not only and not args.retry_failed:
+        after = str(settings.get("dailyRunFrom", "12:50"))
+        done = next((r for r in store.runs
+                     if not r.get("partial") and str(r.get("startedAt", ""))[:10] == today
+                     and str(r.get("startedAt", ""))[11:16] >= after), None)
+        if done:
+            print(f"⏭️ 오늘 {str(done['startedAt'])[11:16]}에 시작한 전체 수집({done.get('trigger')})이 이미 있어 건너뜁니다.")
+            output(skipped="true", fail_count=0, new_count=0, alert="false",
+                   threshold=int(settings.get("failAlertThreshold", 3)))
+            return 0
 
     # 실패 경로 재수집: 오늘 실행에서 '실패'로 끝난 게시판만 (해외 차단·키 필요는 다시 해도 같으므로 제외)
     if args.retry_failed:
