@@ -623,6 +623,14 @@ def bizinfo(source, opts):
 G2B_ENDPOINT = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02"
 
 
+def _g2b_title_has(kw: str, title: str) -> bool:
+    """나라장터 공고명 검색은 대소문자 무시·부분 일치라 'AI'로 REAIM, 'AX'로 InterMax도 걸린다.
+    영문 키워드는 대소문자를 지키고 앞에 다른 영문자가 붙지 않은 경우만 인정한다 (AIDC·AI챗봇·Physical AI는 인정)."""
+    if re.fullmatch(r"[A-Za-z]+", kw):
+        return re.search(rf"(?<![A-Za-z]){re.escape(kw)}", title) is not None
+    return kw in title
+
+
 def g2b(source, opts):
     """조달청 나라장터 입찰공고정보서비스(공공데이터포털 15129394) — 용역 공고를 공고명 키워드로 검색."""
     p = source["params"]
@@ -639,7 +647,10 @@ def g2b(source, opts):
     base = p.get("endpoint") or G2B_ENDPOINT
     # 엑셀 명세: 'AI·인공지능·NIA로 거르면' → 공고명 키워드 검색 + 공고기관(NIA 등) 검색
     queries = [("bidNtceNm", kw) for kw in (p.get("keywords") or ["인공지능"])]
+    # NIA 입찰은 조달청이 대신 공고하고 NIA는 '수요기관'으로 들어가는 경우가 많아 공고기관·수요기관 둘 다 찾는다
     queries += [("ntceInsttNm", inst) for inst in (p.get("institutions") or [])]
+    queries += [("dminsttNm", inst) for inst in (p.get("institutions") or [])]
+    label = {"bidNtceNm": "", "ntceInsttNm": "공고기관 ", "dminsttNm": "수요기관 "}
     for field, kw in queries:
         params = {"serviceKey": key, "pageNo": 1, "numOfRows": 100, "inqryDiv": 1, "type": "json",
                   "inqryBgnDt": start, "inqryEndDt": end, field: kw}
@@ -657,9 +668,16 @@ def g2b(source, opts):
             rows = rows.get("item") or []
         if isinstance(rows, dict):
             rows = [rows]
-        print(f"  · 나라장터 {'공고기관 ' if field == 'ntceInsttNm' else ''}'{kw}': {len(rows)}건 (전체 {body.get('totalCount', '?')}건, {start[:8]}~{end[:8]})")
-        for d in rows:
+        if field == "bidNtceNm":
+            kept = [d for d in rows if _g2b_title_has(kw, clean(d.get("bidNtceNm")))]
+        else:
+            kept = rows
+        drop = len(rows) - len(kept)
+        print(f"  · 나라장터 {label[field]}'{kw}': {len(rows)}건 (전체 {body.get('totalCount', '?')}건, {start[:8]}~{end[:8]})"
+              + (f" → 다른 단어의 일부로 걸린 {drop}건 제외" if drop else ""))
+        for d in kept:
             no = f"{d.get('bidNtceNo', '')}-{d.get('bidNtceOrd', '')}"
+            insts = list(dict.fromkeys(x for x in [clean(d.get("ntceInsttNm")), clean(d.get("dminsttNm"))] if x))
             items.append({
                 "nid": no,
                 "title": clean(d.get("bidNtceNm")),
@@ -667,7 +685,7 @@ def g2b(source, opts):
                 "date": norm_date(d.get("bidNtceDt")),
                 "period": (f"{clean(d.get('bidBeginDt'))} ~ {clean(d.get('bidClseDt'))}"
                            if d.get("bidClseDt") else None),
-                "dept": " · ".join(x for x in [clean(d.get("ntceInsttNm")), clean(d.get("dminsttNm"))] if x) or None,
+                "dept": " · ".join(insts) or None,
                 "noticeNo": no,
                 "summary": (f"추정가격 {d.get('presmptPrce')}원" if d.get("presmptPrce") else None),
             })
