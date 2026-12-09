@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="assets/style.css?v=__BUILD__">
   <script>(function(){try{var t=localStorage.getItem('nia-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}})();</script>
 </head>
-<body>
+<body class="app">
   <header class="topbar">
     <div class="wrap">
       <a class="brand" href="./">
@@ -85,7 +85,7 @@
         </section>
       </aside>
 
-      <section aria-label="공고 목록">
+      <section class="list-pane" aria-label="공고 목록">
         <div class="card toolbar">
           <label class="search">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -105,8 +105,11 @@
           </div>
         </div>
         <div class="resbar"><h2 id="resTitle">불러오는 중…</h2><span class="small muted" id="resSub"></span></div>
-        <div class="items" id="items"></div>
-        <div class="more"><button class="btn btn-soft" id="moreBtn" hidden>더 보기</button></div>
+        <div class="list-scroll" id="listScroll" tabindex="-1">
+          <div class="items" id="items"></div>
+          <div class="more"><button class="btn btn-soft" id="moreBtn" hidden>더 보기</button></div>
+          <div class="list-foot small muted" id="listFoot"></div>
+        </div>
       </section>
     </div>
   </main>

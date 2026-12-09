@@ -278,7 +278,10 @@ function renderList() {
 function renderFoot() {
   const m = S.meta; if (!m) { $('#footInfo').textContent = '아직 수집 데이터가 없습니다.'; return; }
   const st = m.storage || {};
-  $('#footInfo').textContent = `저장 공고 ${num(m.totals?.items)}건 · 데이터 ${fmtBytes(st.usedBytes || 0)} / 한도 ${fmtBytes(st.maxBytes || 0)} · 최근 수집 ${fmtDateTime(m.generatedAt)}`;
+  const info = `저장 공고 ${num(m.totals?.items)}건 · 데이터 ${fmtBytes(st.usedBytes || 0)} / 한도 ${fmtBytes(st.maxBytes || 0)} · 최근 수집 ${fmtDateTime(m.generatedAt)}`;
+  $('#footInfo').textContent = info;
+  // 넓은 화면에선 페이지 아래 푸터가 없으므로 목록 맨 아래에 같은 안내를 둔다
+  $('#listFoot').innerHTML = `${esc(info)}<br>출처: 각 기관 누리집 게시판·RSS·API · 공고 내용은 반드시 원문에서 확인하세요.`;
 }
 
 function renderAll() {
@@ -288,6 +291,7 @@ async function refresh(resetShown = true) {
   if (resetShown) S.shown = PAGE;
   await loadForView();
   renderAll();
+  if (resetShown) $('#listScroll').scrollTop = 0;  // 조건이 바뀌면 목록을 맨 위부터
 }
 
 // ── 이벤트 ──
@@ -325,6 +329,12 @@ function bind() {
     $(`#${id}`).addEventListener('click', (e) => { S[k] = !S[k]; e.currentTarget.setAttribute('aria-pressed', String(S[k])); refresh(); });
   }
   $('#moreBtn').addEventListener('click', () => { S.shown += PAGE; renderList(); });
+  // 목록 끝('더 보기' 버튼)이 보이면 다음 공고를 자동으로 이어 붙임
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver((ents) => {
+      if (ents.some((x) => x.isIntersecting) && !$('#moreBtn').hidden) { S.shown += PAGE; renderList(); }
+    }, { rootMargin: '300px 0px' }).observe($('#moreBtn'));
+  }
   $('#items').addEventListener('click', (e) => {
     if (e.target.id === 'resetAll') {
       Object.assign(S, { group: 'all', range: '30', day: null, q: '', pub: false, open: false, ul: false, onlyNew: false, grades: new Set(['A', 'B', '참고', '일반']) });
