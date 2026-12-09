@@ -71,6 +71,30 @@ NOISY_SUMMARY = {
 }
 
 
+def repair_g2b(items: dict, sources: list[dict]) -> tuple[int, int]:
+    """나라장터 저장분 정리: 같은 기관명 두 번 표시 → 한 번, 키워드가 다른 단어의 일부로만 걸린 공고 → 삭제.
+    (2026-12-09 첫 수집분에 남은 것. 이후 수집은 parsers.g2b에서 거르므로 다시 생기지 않음)"""
+    fixed = removed = 0
+    for src in sources:
+        if src.get("parser") != "g2b":
+            continue
+        p = src.get("params") or {}
+        kws, insts = p.get("keywords") or [], p.get("institutions") or []
+        for iid, it in list(items.items()):
+            if it.get("src") != src["id"]:
+                continue
+            dept = it.get("dept") or ""
+            uniq = " · ".join(dict.fromkeys(x for x in dept.split(" · ") if x))
+            if uniq != dept:
+                it["dept"] = uniq or None
+                fixed += 1
+            title = it.get("title") or ""
+            if kws and not any(parsers._g2b_title_has(k, title) for k in kws) and not any(i in uniq for i in insts):
+                del items[iid]
+                removed += 1
+    return fixed, removed
+
+
 def repair_summaries(items: dict) -> int:
     """저장된 요약 정리: 구분선 제거, 머리글이 섞인 요약은 비우고 다음 수집 때 본문을 다시 읽도록 표시."""
     n = 0
@@ -376,6 +400,9 @@ def main(argv=None) -> int:
     fixed = repair_summaries(store.items)
     if fixed:
         print(f"🧽 저장된 요약 {fixed}건 정리 (머리글이 섞인 요약은 본문을 다시 읽음)")
+    g_fixed, g_removed = repair_g2b(store.items, all_sources)
+    if g_fixed or g_removed:
+        print(f"🧽 나라장터 저장분 정리: 기관명 중복 {g_fixed}건, 단어 일부로만 걸린 공고 {g_removed}건 삭제")
 
     # 키워드 규칙이 바뀌었으면 기존 공고도 다시 분류
     rh = rules_hash(ROOT)
