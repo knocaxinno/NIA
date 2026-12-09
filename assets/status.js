@@ -15,7 +15,8 @@ function dayLevel(runs) {
   const r = (full.length ? full : runs)[0];
   const total = r.sources.length || 1;
   if (r.fail >= Math.ceil(total / 2) || r.ok === 0) return 'fail';
-  if (r.fail || r.blocked) return 'warn';
+  // 해외 차단·키 필요는 매일 같은 '알려진 상태'라 경고로 치지 않는다 (진짜 실패만 주황)
+  if (r.fail) return 'warn';
   return 'ok';
 }
 
