@@ -419,6 +419,7 @@ html.theme-anim, html.theme-anim * { transition: background-color .35s ease, bor
 .tag.open { background: var(--mint-soft); color: var(--mint-ink); }
 .tag.closed { background: var(--surface-3); color: var(--ink-3); }
 .tag.pin { background: var(--butter-soft); color: var(--butter-ink); }
+.tag.dup { background: var(--lav-soft); color: var(--lav-ink); cursor: help; }
 .item h3 { margin: 6px 0 0; font-size: 16px; line-height: 1.5; font-weight: 750; letter-spacing: -0.022em; word-break: keep-all; overflow-wrap: anywhere; }
 .item h3 a { background-image: linear-gradient(var(--brand-line), var(--brand-line)); background-size: 0 40%; background-position: 0 88%; background-repeat: no-repeat; transition: background-size .25s; }
 .item h3 a:hover { background-size: 100% 40%; }
@@ -497,7 +498,24 @@ html.theme-anim, html.theme-anim * { transition: background-color .35s ease, bor
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 
 /* ── 수집 현황 페이지 ── */
-.status-grid { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: 18px; margin: 16px 0 18px; align-items: start; }
+.status-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 18px; margin: 16px 0 18px; align-items: start; }
+@media (min-width: 1081px) {
+  .status-grid > .card:first-child { position: sticky; top: 82px; }   /* 게시판 표를 내려도 달력은 보이게 */
+}
+.run-cal .day .cnt { display: block; font-size: 15px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+.run-cal .day .cnt small { font-size: 10.5px; font-weight: 700; margin-left: 1px; }
+.run-cal .day .n { display: block; }
+.kpi .v small { font-size: 12px; font-weight: 700; margin-left: 2px; opacity: .8; }
+.day-note { margin: 10px 2px 0; line-height: 1.6; }
+.day-note:empty { display: none; }
+.day-tbl { margin-top: 12px; overflow-x: auto; overflow-y: hidden; }   /* 세로는 페이지 스크롤만, 좁은 화면에서만 가로로 밀어 보기 */
+.day-tbl .tbl th { position: static; }
+.day-tbl .tbl td { padding: 8px 12px; vertical-align: middle; }
+.day-tbl .cntcell { font-size: 15px; font-weight: 800; color: var(--ink); }
+.day-tbl tr.zero .cntcell { color: var(--ink-3); font-weight: 650; }
+.day-tbl .st-sub { margin-top: 3px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-tbl tfoot td { background: var(--surface-2); border-top: 1px solid var(--line-2); border-bottom: 0; }
+.day-runs { margin: 10px 2px 0; }
 .run-cal .day { aspect-ratio: auto; height: 66px; align-items: flex-start; justify-content: space-between; padding: 7px 9px; text-align: left; }
 .run-cal .day .n { font-size: 10.5px; font-weight: 650; }
 .run-cal .day.r-ok { background: var(--ok-soft); }

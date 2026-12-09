@@ -81,7 +81,17 @@ function openState(it) {
   if (/접수중|진행|공고예고|접수전|예정/.test(st)) return 'open';
   return null;
 }
-const isNew = (it) => !it.base && it.first === S.runDay;
+const isNew = (it) => !it.base && !it.dupOf && it.first === S.runDay;
+// 같은 공고가 여러 게시판에 있으면(dupOf) 대표 글이 목록에 함께 있을 때 한 번만 보여 준다
+function uniq(list) {
+  const ids = new Set(list.map((x) => x.id));
+  return list.filter((x) => !x.dupOf || !ids.has(x.dupOf));
+}
+function dupMap() {
+  const m = new Map();
+  for (const it of S.items) if (it.dupOf) (m.get(it.dupOf) || m.set(it.dupOf, []).get(it.dupOf)).push(it);
+  return m;
+}
 function matchQ(it, terms) {
   if (!terms.length) return true;
   const s = S.byId[it.src] || {};
@@ -97,12 +107,14 @@ function inRange(it) {
 
 function filtered(skip = '') {
   const terms = S.q.toLowerCase().split(/\s+/).filter(Boolean);
-  return S.items.filter((it) =>
+  const list = S.items.filter((it) =>
     (skip === 'group' || S.group === 'all' || groupOf(it) === S.group) &&
     (skip === 'date' || inRange(it)) &&
     (skip === 'grade' || S.grades.has(it.grade || '일반')) &&
     (skip === 'src' || !S.srcs.size || S.srcs.has(it.src)) &&
     matchQ(it, terms));
+  // 기관·게시판 칸의 건수는 게시판마다 실제로 올라온 수를 보여 주도록 중복을 그대로 둔다
+  return skip === 'src' ? list : uniq(list);
 }
 
 // ── 그리기 ──
@@ -111,9 +123,9 @@ function renderStats() {
   if (!m) return;
   const newN = S.items.filter(isNew).length;
   const from30 = addDays(S.today, -30);
-  const ab = S.items.filter((it) => (it.grade === 'A' || it.grade === 'B') && (it.date || it.first) >= from30);
+  const ab = S.items.filter((it) => !it.dupOf && (it.grade === 'A' || it.grade === 'B') && (it.date || it.first) >= from30);
   const aN = ab.filter((x) => x.grade === 'A').length;
-  const openN = S.items.filter((it) => it.grade !== '제외' && openState(it) === 'open').length;
+  const openN = S.items.filter((it) => !it.dupOf && it.grade !== '제외' && openState(it) === 'open').length;
   const lr = m.lastRun || {};
   const totalSrc = (lr.ok || 0) + (lr.fail || 0) + (lr.blocked || 0) + (lr.needsKey || 0);
   const dot = (lr.ok || 0) === 0 ? 'fail' : lr.fail ? 'warn' : 'ok';
@@ -210,8 +222,9 @@ function kwChips(it) {
   return out.length ? `<div class="kws">${out.join('')}</div>` : '';
 }
 
-function card(it) {
+function card(it, dups) {
   const s = S.byId[it.src] || { org: it.src, board: '' };
+  const others = (dups.get(it.id) || []).map((d) => { const o = S.byId[d.src] || { org: d.src, board: '' }; return `${o.org} ${String(o.board).split('>').pop().trim()}`; });
   const g = it.grade || '일반';
   const st = openState(it); const e = endDate(it);
   const dd = st === 'open' && e ? diffDays(e, S.today) : null;
@@ -221,6 +234,7 @@ function card(it) {
     it.ul ? '<span class="tag ul">울산</span>' : '',
     st === 'open' ? `<span class="tag open">${esc(it.state && !/마감|종료/.test(it.state) ? it.state : '접수 중')}</span>` : st === 'closed' ? '<span class="tag closed">마감</span>' : (it.state ? `<span class="tag">${esc(it.state)}</span>` : ''),
     it.pinned ? '<span class="tag pin">상단 고정</span>' : '',
+    others.length ? `<span class="tag dup" title="같은 공고가 올라온 다른 게시판: ${esc(others.join(', '))}">다른 게시판 ${others.length}곳</span>` : '',
   ].join('');
   const meta = [
     `<span>${icon('cal')}게시 <b>${esc(it.date ? fmtDay(it.date, it.date.slice(0, 4) !== S.today.slice(0, 4)) : '날짜 없음')}</b></span>`,
@@ -263,7 +277,8 @@ function renderList() {
     box.innerHTML = `<div class="empty"><strong>조건에 맞는 공고가 없습니다</strong>기간을 넓히거나 등급·기관 조건을 풀어 보세요.<div style="margin-top:14px"><button class="btn btn-sm" id="resetAll">조건 초기화</button></div></div>`;
     $('#moreBtn').hidden = true; return;
   }
-  box.innerHTML = list.slice(0, S.shown).map(card).join('');
+  const dups = dupMap();
+  box.innerHTML = list.slice(0, S.shown).map((it) => card(it, dups)).join('');
   const more = $('#moreBtn');
   more.hidden = list.length <= S.shown;
   more.textContent = `더 보기 (${num(list.length - S.shown)}건 남음)`;
