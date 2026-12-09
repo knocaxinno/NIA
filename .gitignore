@@ -1,0 +1,14 @@
+# 비밀값 — 절대 커밋 금지
+.gittoken.txt
+*.token
+.env
+.env.*
+
+# 로컬 개발
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+/tmp/

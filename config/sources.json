@@ -1,0 +1,189 @@
+{
+  "_comment": "모니터링 대상 목록. 'AI공모사업_모니터링_대상목록_20261208.xlsx'의 '모니터링 대상' 시트 1~23번을 옮긴 것입니다. enabled를 false로 바꾸면 수집에서 빠집니다. parser는 collector/parsers.py의 함수 이름입니다.",
+  "sources": [
+    {
+      "id": "nia-notice", "no": 1, "priority": "A", "group": "부처·전담기관",
+      "org": "NIA", "orgFull": "한국지능정보사회진흥원", "board": "알림마당 > 공지사항",
+      "url": "https://www.nia.or.kr/site/nia_kor/ex/bbs/List.do?cbIdx=99835",
+      "method": "HTML 게시판", "parser": "nia_bbs", "params": {"cbIdx": "99835"},
+      "types": "①", "kind": "notice", "enabled": true,
+      "note": "상단 고정 공지가 있어 날짜순이 아님. 디지털트윈 같은 '[공모]' 원문은 입찰공고 게시판에 올라오기도 함."
+    },
+    {
+      "id": "nia-bid", "no": 2, "priority": "A", "group": "부처·전담기관",
+      "org": "NIA", "orgFull": "한국지능정보사회진흥원", "board": "알림마당 > 입찰공고",
+      "url": "https://www.nia.or.kr/site/nia_kor/ex/bbs/List.do?cbIdx=78336",
+      "method": "HTML 게시판 + 제목 필터", "parser": "nia_bbs", "params": {"cbIdx": "78336"},
+      "types": "①②", "kind": "bid", "enabled": true,
+      "note": "조달입찰이 대부분. 제목에 [공모]·[사전공개]·사업공고가 있는 글이 정부출연금 공모."
+    },
+    {
+      "id": "msit-biz", "no": 3, "priority": "A", "group": "부처·전담기관",
+      "org": "과기정통부", "orgFull": "과학기술정보통신부", "board": "알림 > 사업공고",
+      "url": "https://www.msit.go.kr/bbs/list.do?sCode=user&mPid=121&mId=311",
+      "method": "RSS", "parser": "rss", "params": {"feed": "https://www.msit.go.kr/user/rss/rss.do?bbsSeqNo=100"},
+      "types": "①②", "kind": "notice", "enabled": true,
+      "note": "게시판별 RSS 제공(최근 50건, 본문 포함)."
+    },
+    {
+      "id": "msit-press", "no": 4, "priority": "A", "group": "보도자료",
+      "org": "과기정통부", "orgFull": "과학기술정보통신부", "board": "새소식 > 보도자료",
+      "url": "https://www.msit.go.kr/bbs/list.do?sCode=user&mPid=208&mId=307",
+      "method": "RSS", "parser": "rss", "params": {"feed": "https://www.msit.go.kr/user/rss/rss.do?bbsSeqNo=94"},
+      "types": "참고", "kind": "press", "enabled": true,
+      "note": "보도자료 중 공모·모집·선정 포함 건만 '참고' 등급."
+    },
+    {
+      "id": "mois-press", "no": 5, "priority": "A", "group": "보도자료",
+      "org": "행정안전부", "orgFull": "행정안전부", "board": "뉴스·소식 > 보도자료",
+      "url": "https://www.mois.go.kr/frt/bbs/type010/commonSelectBoardList.do?bbsId=BBSMSTR_000000000008",
+      "method": "HTML 게시판", "parser": "mois_bbs", "params": {"bbsId": "BBSMSTR_000000000008"},
+      "types": "①", "kind": "press", "enabled": true,
+      "note": "공공부문 AI 사업 공모 착수 보도."
+    },
+    {
+      "id": "klid-conprj", "no": 6, "priority": "A", "group": "부처·전담기관",
+      "org": "KLID", "orgFull": "한국지역정보개발원", "board": "알림마당 > 공모사업정보",
+      "url": "https://www.klid.or.kr/open/bbs.do?PID=conPrj",
+      "method": "HTML 게시판", "parser": "klid_bbs", "params": {"pid": "conPrj"},
+      "types": "①", "kind": "notice", "enabled": true,
+      "note": "첨단 정보기술 활용 공공서비스 촉진사업 공모(공문 접수형)."
+    },
+    {
+      "id": "motir-biz", "no": 7, "priority": "A", "group": "부처·전담기관",
+      "org": "산업통상부", "orgFull": "산업통상부", "board": "알림·뉴스 > 사업공고",
+      "url": "https://www.motir.go.kr/kor/article/ATCL2826a2625",
+      "method": "HTML 게시판", "parser": "motir_bbs", "params": {"code": "ATCL2826a2625"},
+      "types": "①②④", "kind": "notice", "enabled": true,
+      "note": "목록에 공고번호·담당부서·등록일. 첨부는 HWP가 많음."
+    },
+    {
+      "id": "motir-notice", "no": 8, "priority": "A", "group": "부처·전담기관",
+      "org": "산업통상부", "orgFull": "산업통상부", "board": "예산·법령 > 고시·공고 > 공고",
+      "url": "https://www.motir.go.kr/kor/article/ATCLc01b2801b",
+      "method": "HTML 게시판", "parser": "motir_bbs", "params": {"code": "ATCLc01b2801b"},
+      "types": "①②④", "kind": "notice", "enabled": true,
+      "note": "스마트그린산단 통합공모·AX 통합공고가 여기에만 올라오기도 함."
+    },
+    {
+      "id": "pps-press", "no": 9, "priority": "A", "group": "보도자료",
+      "org": "조달청", "orgFull": "조달청", "board": "알림ㆍ소식 > 보도자료",
+      "url": "https://www.pps.go.kr/kor/bbs/list.do?key=00634",
+      "method": "HTML 게시판", "parser": "pps_bbs", "params": {"key": "00634"},
+      "types": "①", "kind": "press", "enabled": true,
+      "note": "혁신제품 시범구매 선정 결과·계획 보도(시기 파악용). 수요조사 신청은 혁신장터(ppi.g2b.go.kr)."
+    },
+    {
+      "id": "ulsan-press", "no": 10, "priority": "A", "group": "울산",
+      "org": "울산광역시", "orgFull": "울산광역시", "board": "시정소식 > 보도/해명 > 보도자료",
+      "url": "https://www.ulsan.go.kr/u/rep/bbs/list.ulsan?bbsId=BBS_0000000000000027&mId=001004003001000000",
+      "method": "HTML 게시판", "parser": "ulsan_bbs", "params": {"bbsId": "BBS_0000000000000027", "mId": "001004003001000000"},
+      "types": "④", "kind": "press", "enabled": true,
+      "note": "산업 AX 협의체·분과, 국비사업 선정 보도."
+    },
+    {
+      "id": "nipa-biz", "no": 11, "priority": "B", "group": "부처·전담기관",
+      "org": "NIPA", "orgFull": "정보통신산업진흥원", "board": "알림마당 > 사업공고",
+      "url": "https://www.nipa.kr/home/2-2",
+      "method": "HTML 게시판", "parser": "nipa_bbs", "params": {},
+      "types": "②", "kind": "notice", "enabled": true,
+      "note": "목록에 신청기간·진행 상태 표시. 접수는 NIPA 사업관리시스템."
+    },
+    {
+      "id": "nia-aigov", "no": 12, "priority": "B", "group": "부처·전담기관",
+      "org": "NIA", "orgFull": "한국지능정보사회진흥원", "board": "인공지능정부본부 사업 안내",
+      "url": "https://www.nia.or.kr/site/nia_kor/ex/bbs/ListBusiness.do?businessMnCd=23000600",
+      "method": "HTML 게시판", "parser": "nia_bbs", "params": {"business": "23000600"},
+      "types": "①", "kind": "notice", "enabled": true,
+      "note": "변경 빈도 낮음. 공지사항 글로 연결되는 경우가 많음."
+    },
+    {
+      "id": "iris", "no": 13, "priority": "B", "group": "부처·전담기관",
+      "org": "IRIS", "orgFull": "범부처통합연구지원시스템", "board": "사업공고",
+      "url": "https://www.iris.go.kr/contents/retrieveBsnsAncmBtinSituListView.do",
+      "method": "목록 JSON", "parser": "iris", "params": {"tabs": ["ancmPre", "ancmIng"], "pages": 2},
+      "types": "②", "kind": "notice", "enabled": true,
+      "note": "부처 R&D 공고 통합(공고예고·접수중). 화면이 쓰는 목록 JSON을 그대로 읽음."
+    },
+    {
+      "id": "kicox-notice", "no": 14, "priority": "B", "group": "부처·전담기관",
+      "org": "한국산업단지공단", "orgFull": "한국산업단지공단", "board": "공지·뉴스 > 공지사항",
+      "url": "https://www.kicox.or.kr/boardList/1016",
+      "method": "HTML 게시판", "parser": "kicox_bbs", "params": {"board": "1016"},
+      "types": "②④", "kind": "notice", "enabled": true,
+      "note": "스마트그린산단·AX실증산단 세부 공고. 상단 고정 공지 있음."
+    },
+    {
+      "id": "kiat-biz", "no": 15, "priority": "B", "group": "부처·전담기관",
+      "org": "KIAT", "orgFull": "한국산업기술진흥원", "board": "사업공고",
+      "url": "https://www.kiat.or.kr/front/board/boardContentsListPage.do?board_id=90",
+      "method": "목록 AJAX", "parser": "kiat", "params": {"board_id": "90"},
+      "types": "②", "kind": "notice", "enabled": true,
+      "note": "목록을 스크립트로 불러옴 → 화면이 쓰는 목록 호출(boardContentsListAjax.do)을 그대로 사용."
+    },
+    {
+      "id": "kisa-notice", "no": 16, "priority": "B", "group": "부처·전담기관",
+      "org": "KISA", "orgFull": "한국인터넷진흥원", "board": "알림마당 > 공지사항",
+      "url": "https://www.kisa.or.kr/401",
+      "method": "RSS", "parser": "rss", "params": {"feed": "https://www.kisa.or.kr/rss/401"},
+      "types": "②", "kind": "notice", "enabled": true,
+      "note": "RSS 최근 10건."
+    },
+    {
+      "id": "kisa-bid", "no": 17, "priority": "B", "group": "부처·전담기관",
+      "org": "KISA", "orgFull": "한국인터넷진흥원", "board": "알림마당 > 입찰공고",
+      "url": "https://www.kisa.or.kr/403",
+      "method": "RSS", "parser": "rss", "params": {"feed": "https://www.kisa.or.kr/rss/403"},
+      "types": "참고", "kind": "bid", "enabled": true,
+      "note": "구매 입찰이 대부분(참고용). RSS 최근 10건."
+    },
+    {
+      "id": "utp-ancmt", "no": 18, "priority": "C", "group": "울산",
+      "org": "울산테크노파크", "orgFull": "울산테크노파크", "board": "사업안내 > 지원사업공고",
+      "url": "https://www.utp.or.kr/include/contents.php?mnuno=M0000018&menu_group=1&sno=0102",
+      "method": "목록 JSON", "parser": "utp_ancmt", "params": {},
+      "types": "②④", "kind": "notice", "enabled": true,
+      "note": "HTML로 받으면 0건 → 화면이 쓰는 목록 JSON(/proc/re_ancmt/list.php)을 그대로 읽음."
+    },
+    {
+      "id": "utp-notice", "no": 19, "priority": "C", "group": "울산",
+      "org": "울산테크노파크", "orgFull": "울산테크노파크", "board": "알림마당 > 공지사항",
+      "url": "https://www.utp.or.kr/board/board.php?bo_table=sub0501&menu_group=4&sno=0401",
+      "method": "HTML 게시판", "parser": "utp_board", "params": {"bo_table": "sub0501"},
+      "types": "참고", "kind": "notice", "enabled": true,
+      "note": "타 기관 사업설명회·공모 안내 공유. 상단 고정 공지 5개."
+    },
+    {
+      "id": "uipa-biz", "no": 20, "priority": "C", "group": "울산",
+      "org": "UIPA", "orgFull": "울산정보산업진흥원", "board": "알림마당 > 사업공고",
+      "url": "https://uipa.or.kr/webuser/business/list.html",
+      "method": "HTML 게시판", "parser": "uipa_bbs", "params": {},
+      "types": "②", "kind": "notice", "enabled": true,
+      "note": "AI·SW·ICT 지원사업 공고."
+    },
+    {
+      "id": "max-uipa", "no": 21, "priority": "C", "group": "울산",
+      "org": "UIPA", "orgFull": "울산정보산업진흥원", "board": "울산제조AX포털 > 커뮤니티 > 사업공고",
+      "url": "https://max.uipa.or.kr/community_06.html",
+      "method": "HTML 게시판", "parser": "max_uipa", "params": {},
+      "types": "②④", "kind": "notice", "enabled": true,
+      "note": "울산 제조 AX랩·AX실증산단 공고. 부처 공고 재게시가 많음."
+    },
+    {
+      "id": "bizinfo", "no": 22, "priority": "D", "group": "통합 API",
+      "org": "기업마당", "orgFull": "기업마당(중소벤처기업부)", "board": "지원사업 정보 API",
+      "url": "https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/list.do",
+      "method": "API (인증키 필요)", "parser": "bizinfo", "params": {"keyEnv": "BIZINFO_API_KEY", "hashtags": ["울산"], "count": 100},
+      "types": "참고", "kind": "api", "enabled": true,
+      "note": "인증키(crtfcKey) 발급 후 GitHub Secrets에 BIZINFO_API_KEY로 등록해야 동작."
+    },
+    {
+      "id": "g2b-bid", "no": 23, "priority": "D", "group": "통합 API",
+      "org": "조달청", "orgFull": "공공데이터포털 · 조달청 나라장터", "board": "입찰공고정보서비스 API",
+      "url": "https://www.data.go.kr/data/15129394/openapi.do",
+      "method": "API (인증키 필요)", "parser": "g2b", "params": {"keyEnv": "DATA_GO_KR_SERVICE_KEY", "keywords": ["인공지능", "AI", "AX"], "days": 3},
+      "types": "참고", "kind": "api", "enabled": true,
+      "note": "공공데이터포털 활용신청 후 ServiceKey를 GitHub Secrets에 DATA_GO_KR_SERVICE_KEY로 등록해야 동작."
+    }
+  ]
+}

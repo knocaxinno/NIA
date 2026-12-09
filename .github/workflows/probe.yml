@@ -1,0 +1,23 @@
+name: 접속 진단
+
+# 수집 대상 사이트에 GitHub 서버에서 접속되는지 확인합니다.
+# Actions 탭 > 접속 진단 > Run workflow 로 실행하고, 결과는 실행 화면의 Summary에서 봅니다.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 접속 진단
+        run: python -m collector.probe
