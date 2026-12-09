@@ -427,14 +427,31 @@ def kiat(source, opts):
 UTP_STATE = {"1": "접수중", "2": "접수전", "3": "마감"}
 
 
-def utp_ancmt(source, opts):
-    ref = "https://www.utp.or.kr/include/contents.php?mnuno=M0000018&menu_group=1&sno=0102"
-    items = []
-    for page in range(1, pages(source, opts.get("pages", 2)) + 1):
+def _utp_list(page, ref):
+    """울산TP 공고 목록 JSON. GitHub 서버에서 쿠키 없이 처음 요청하면 목록 대신 true/false만 오는 경우가 있어,
+    그때는 공고 화면을 열어 쿠키를 받은 뒤 한 번 더 요청한다."""
+    text = ""
+    for _ in range(2):
         r = fetch("https://www.utp.or.kr/proc/re_ancmt/list.php",
                   params={"task": "list", "page": page, "s_state": "", "sear": ""},
                   headers={"X-Requested-With": "XMLHttpRequest", "Referer": ref})
-        j = r.json()
+        text = r.text.strip()
+        try:
+            j = r.json()
+        except ValueError:
+            j = None
+        if isinstance(j, dict):
+            return j
+        fetch(ref)
+    raise ParseError(f"울산TP 목록 응답이 예상과 다름: {text[:80]!r}")
+
+
+def utp_ancmt(source, opts):
+    ref = "https://www.utp.or.kr/include/contents.php?mnuno=M0000018&menu_group=1&sno=0102"
+    fetch(ref)  # 공고 화면을 먼저 열어 세션 쿠키를 받아 둔다
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 2)) + 1):
+        j = _utp_list(page, ref)
         if j.get("code") != "OK":
             raise ParseError(f"울산TP 목록 응답 오류: {j.get('msg')}")
         for d in j.get("data") or []:
@@ -617,8 +634,13 @@ def fetch_detail(item: dict) -> str | None:
         r = fetch("https://www.utp.or.kr/proc/re_ancmt/list.php",
                   params={"task": "getItem", "seq": det["utp_seq"]},
                   headers={"X-Requested-With": "XMLHttpRequest"})
-        j = r.json()
-        d = j.get("data") or {}
+        try:
+            j = r.json()
+        except ValueError:
+            j = None
+        d = (j.get("data") if isinstance(j, dict) else None) or {}
+        if not isinstance(d, dict):
+            return None
         parts = [d.get("outline"), d.get("supported_target"), d.get("content")]
         return clean(re.sub(r"<[^>]+>", " ", " ".join(x for x in parts if x)))[:6000] or None
     sel = det.get("selector")
