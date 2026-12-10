@@ -191,14 +191,15 @@ function openCollect(ctx) {
   const { owner, name } = repoInfo(ctx.meta);
   const actionsUrl = `https://github.com/${owner}/${name}/actions/workflows/${WORKFLOW}`;
   const has = !!getToken();
-  const opts = (ctx.sources || []).filter((s) => s.enabled !== false)
+  const enabled = (ctx.sources || []).filter((s) => s.enabled !== false);
+  const opts = enabled
     .map((s) => `<option value="${esc(s.id)}">${s.no}. ${esc(s.orgFull)} · ${esc(s.board)}</option>`).join('');
   const m = modal(`
     <div class="modal-h"><span class="ic lav">${icon('refresh')}</span><h2>지금 수집하기</h2><button class="btn btn-ghost btn-icon" data-close aria-label="닫기">${icon('x')}</button></div>
     <div class="modal-b">
       <p>매일 13시 자동 수집과 같은 작업을 지금 바로 실행합니다. 보통 <b>3~6분</b> 뒤 화면에 반영됩니다.</p>
       <div class="field"><label for="cTarget">수집 대상</label>
-        <select id="cTarget"><option value="">전체 (23개 게시판)</option>${opts}</select></div>
+        <select id="cTarget"><option value="">전체 (${enabled.length}개 게시판)</option>${opts}</select></div>
       <div class="field" id="tokField" ${has ? 'hidden' : ''}>
         <label for="cToken">GitHub 토큰</label>
         <input id="cToken" type="password" autocomplete="off" placeholder="github_pat_…" spellcheck="false">

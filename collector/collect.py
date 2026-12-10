@@ -215,8 +215,9 @@ class Collector:
 
     @staticmethod
     def wants_files(src: dict, it: dict) -> bool:
-        """첨부를 읽을 만한 공고: 게시판·입찰 공고이고 공모 유형+주제가 맞아(B 후보) 대상만 모르는 경우."""
-        if src.get("kind") not in ("notice", "bid"):
+        """첨부를 읽을 만한 공고: 게시판·입찰 공고이고 공모 유형+주제가 맞아(B 후보) 대상만 모르는 경우.
+        sources.json에서 noAttach가 true인 게시판(첨부를 자동으로 내려받을 수 없는 곳)은 제외."""
+        if src.get("kind") not in ("notice", "bid") or src.get("noAttach"):
             return False
         c = classify(it, src)
         return c["grade"] in ("A", "B") and not c["kw"]["target"]

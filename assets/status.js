@@ -172,6 +172,8 @@ function renderStorage() {
 
 function renderSources() {
   const ss = S.meta?.sources || {};
+  const ttl = $('#srcTitle');
+  if (ttl) ttl.textContent = `수집 대상 ${S.sources.length}곳`;
   $('#srcTable').innerHTML = `<thead><tr><th>No</th><th>우선</th><th>기관 · 게시판</th><th>수집 방식</th><th>참여 유형</th><th class="num">저장 건수</th><th>최근 상태</th><th>유의점</th></tr></thead><tbody>` +
     S.sources.map((s) => {
       const x = ss[s.id] || {};

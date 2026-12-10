@@ -134,7 +134,7 @@ function renderStats() {
     + statCard('lav', 'star', 'A·B 등급 (최근 30일)', `${num(ab.length)}<small>건</small>`, `A ${aN} · B ${ab.length - aN}`)
     + statCard('mint', 'door', '접수 중인 공고', `${num(openN)}<small>건</small>`, '접수기간·상태가 확인된 공고')
     + statCard('peach', 'clock', `<i class="dot ${dot}"></i>마지막 수집`, `<span title="${esc(fmtDateTime(m.generatedAt))}">${esc(timeAgo(m.generatedAt))}</span>`,
-      `성공 ${lr.ok ?? 0}/${totalSrc || 23}곳 · ${esc(fmtDateTime(m.generatedAt))}`);
+      `성공 ${lr.ok ?? 0}/${totalSrc || S.sources.length}곳 ·${esc(fmtDateTime(m.generatedAt))}`);
   if (m.schedule) $('#heroBadge').textContent = `${m.schedule.replace(' (한국시간)', '')} 자동 수집`;
 }
 const statCard = (tone, ic, k, v, s) =>

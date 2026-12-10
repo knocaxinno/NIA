@@ -1,5 +1,5 @@
 {
-  "_comment": "모니터링 대상 목록. 'AI공모사업_모니터링_대상목록_20261208.xlsx'의 '모니터링 대상' 시트 1~23번을 옮긴 것입니다. enabled를 false로 바꾸면 수집에서 빠집니다. parser는 collector/parsers.py의 함수 이름입니다. fastFail이 true인 게시판은 GitHub 서버(해외)에서 접속이 막히는 것으로 확인되어, 재시도 없이 빨리 넘어갑니다(국내에서 실행하면 정상 수집).",
+  "_comment": "모니터링 대상 목록. 1~23번은 'AI공모사업_모니터링_대상목록_20261208.xlsx'의 '모니터링 대상' 시트를 옮긴 것이고, 24·25번(KEIT S-ROME 과제공고·수요조사)은 2026-12-10에 추가했습니다. enabled를 false로 바꾸면 수집에서 빠집니다. parser는 collector/parsers.py의 함수 이름입니다. fastFail이 true인 게시판은 GitHub 서버(해외)에서 접속이 막히는 것으로 확인되어, 재시도 없이 빨리 넘어갑니다(국내에서 실행하면 정상 수집). noAttach가 true인 게시판은 첨부를 자동으로 내려받을 수 없어 첨부 확인을 하지 않습니다.",
   "sources": [
     {
       "id": "nia-notice", "no": 1, "priority": "A", "group": "부처·전담기관",
@@ -185,6 +185,22 @@
         "endpoint": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02", "keywords": ["인공지능", "AI", "AX"], "institutions": ["한국지능정보사회진흥원"], "days": 3},
       "types": "참고", "kind": "api", "enabled": true,
       "note": "공공데이터포털 활용신청 후 ServiceKey를 GitHub Secrets에 DATA_GO_KR_SERVICE_KEY로 등록해야 동작."
+    },
+    {
+      "id": "keit-anncm", "no": 24, "noAttach": true, "priority": "B", "group": "부처·전담기관",
+      "org": "KEIT", "orgFull": "한국산업기술기획평가원", "board": "S-ROME 수행 > R&D 공고 > 과제공고",
+      "url": "https://srome.keit.re.kr/srome/biz/perform/opnnPrpsl/retrieveTaskAnncmListView.do?prgmId=XPG201040000",
+      "method": "HTML 게시판", "parser": "keit_srome", "params": {"board": "anncm", "pages": 2},
+      "types": "②", "kind": "notice", "enabled": true,
+      "note": "산업부 R&D 신규과제 공고. 대부분 'IRIS 공고'라 13번 IRIS와 같은 공고는 중복으로 묶임. 첨부는 내려받기 전 '자료 활용 안내' 동의 양식을 거쳐야 해서 읽지 않음(본문만 읽음). 2026-12-10 추가."
+    },
+    {
+      "id": "keit-dmnd", "no": 25, "noAttach": true, "priority": "B", "group": "부처·전담기관",
+      "org": "KEIT", "orgFull": "한국산업기술기획평가원", "board": "S-ROME 수행 > R&D 공고 > 수요조사",
+      "url": "https://srome.keit.re.kr/srome/biz/perform/opnnPrpsl/retrieveDmndSrvyLstView.do?prgmId=XPG201010000",
+      "method": "HTML 게시판", "parser": "keit_srome", "params": {"board": "dmnd", "pages": 2},
+      "types": "참고", "kind": "notice", "enabled": true,
+      "note": "산업부 R&D 기술수요조사(과제 기획 전 단계 — 다음 해 공모를 미리 파악). 목록 기본값이 '접수중'만이라 '최신순'으로 받음. 첨부는 읽지 않음(본문만). 2026-12-10 추가."
     }
   ]
 }

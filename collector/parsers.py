@@ -22,7 +22,7 @@ import html as htmllib
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs, unquote, urljoin, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlparse
 
 import feedparser
 from bs4 import BeautifulSoup
@@ -539,6 +539,53 @@ def max_uipa(source, opts):
     return require(_dedupe(items), source)
 
 
+KEIT_BASE = "https://srome.keit.re.kr/srome/biz/perform/opnnPrpsl/"
+# KEIT 산업기술 R&D 디지털 플랫폼(S-ROME) 게시판. 목록은 서버가 HTML로 그려 주고, 상세도 GET 주소로 바로 열린다.
+KEIT_BOARDS = {
+    # 과제공고: 기본 목록(접수상태 '전체')이 번호(등록 순) 내림차순
+    "anncm": {"list": "retrieveTaskAnncmListView.do", "prgmId": "XPG201040000", "query": {},
+              "view": "retrieveTaskAnncmInfoView.do", "keys": ("ancmId", "bsnsYy"), "date": "등록일"},
+    # 수요조사: 목록 기본값이 '접수중'만 보여 주므로 rcveSe=01(최신순)로 전체를 받는다
+    "dmnd": {"list": "retrieveDmndSrvyLstView.do", "prgmId": "XPG201010000", "query": {"rcveSe": "01"},
+             "view": "retrieveRndPlnnDtlView.do", "keys": ("sbjtPlnnAncmId",), "date": "공고일"},
+}
+
+
+def keit_srome(source, opts):
+    """KEIT S-ROME 과제공고·수요조사. 제목 링크가 f_detail('I25217', '2026') 같은 스크립트 호출이라
+    그 값으로 상세 주소(GET)를 만든다. 첨부는 내려받기 전에 '자료 활용 안내' 동의 양식을 거쳐야 해서 읽지 않는다."""
+    b = KEIT_BOARDS[source["params"]["board"]]
+    items = []
+    for page in range(1, pages(source, opts.get("pages", 2)) + 1):
+        s = soup_of(fetch(KEIT_BASE + b["list"], params={"prgmId": b["prgmId"], **b["query"], "pageIndex": page}))
+        for box in s.select("div.table_list div.table_box"):
+            a = box.select_one("p.subject a")
+            if a is None:
+                continue
+            args = js_args(a.get("data-onclick") or a.get("onclick") or a.get("data-href"))
+            if not args or not args[0]:
+                continue
+            info = {}
+            for row in box.select("div.info p"):
+                lab, val = row.select_one("span.label"), row.select_one("span.value")
+                if lab is not None and val is not None:
+                    info[clean(lab)] = clean(val)
+            badges = [clean(x) for x in box.select("p.banner span.badge")]
+            query = urlencode({"prgmId": b["prgmId"], **dict(zip(b["keys"], args))})
+            items.append({
+                "nid": args[0],
+                "title": clean(a.select_one("span.title") or a),
+                "url": f"{KEIT_BASE}{b['view']}?{query}",
+                "date": norm_date(info.get(b["date"])),
+                "period": info.get("접수기간") or None,
+                "state": next((x for x in badges if x.startswith("접수")), None),
+                # IRIS 공고 중에는 상세에 본문 없이 'IRIS 온라인 접수' 바로가기만 있는 것이 있어, 그때만 이 문구를 요약으로 쓴다
+                "detail": {"embedded": True,
+                           "fallback": "IRIS 공고 — 온라인 접수는 IRIS" if "IRIS 공고" in badges else None},
+            })
+    return require(_dedupe(items), source)
+
+
 _DATA_GO_KR_ERR = {
     "SERVICE_KEY_IS_NOT_REGISTERED_ERROR": "이 API에 등록되지 않은 인증키 — 활용신청 직후에는 1~2시간(길면 하루) 걸릴 수 있습니다. "
                                            "그래도 계속되면 공공데이터포털 마이페이지에서 '조달청_나라장터 입찰공고정보서비스' 활용신청이 승인됐는지, 키를 정확히 넣었는지 확인하세요",
@@ -696,7 +743,8 @@ def g2b(source, opts):
 PARSERS = {name: fn for name, fn in globals().items()
            if callable(fn) and name in {
                "nia_bbs", "rss", "mois_bbs", "klid_bbs", "motir_bbs", "pps_bbs", "ulsan_bbs", "nipa_bbs",
-               "iris", "kicox_bbs", "kiat", "utp_ancmt", "utp_board", "uipa_bbs", "max_uipa", "bizinfo", "g2b"}}
+               "iris", "kicox_bbs", "kiat", "utp_ancmt", "utp_board", "uipa_bbs", "max_uipa", "keit_srome",
+               "bizinfo", "g2b"}}
 
 
 # ───────────────────────── 상세 본문 ─────────────────────────
@@ -704,6 +752,22 @@ PARSERS = {name: fn for name, fn in globals().items()
 def fetch_detail(item: dict) -> str | None:
     """상세 페이지 본문 텍스트(최대 6000자). 실패하면 None."""
     return fetch_detail_ex(item)[0]
+
+
+_EMBEDDED = re.compile(r"getTextContent\(\s*'(.*?)'\s*\)", re.S)
+
+
+def embedded_text(soup) -> str:
+    """KEIT S-ROME 상세: 공고문안이 HTML이 아니라 <script> 안의 getTextContent('…') 문자열(이스케이프된 HTML)로 들어 있다.
+    스크립트를 지우기 전에 꺼내 글자만 남긴다."""
+    out = []
+    for sc in soup.find_all("script"):
+        for m in _EMBEDDED.finditer(sc.string or ""):
+            inner = BeautifulSoup(htmllib.unescape(m.group(1)), "lxml")
+            for t in inner(["head", "title", "style", "script", "link", "meta"]):
+                t.decompose()
+            out.append(clean(inner).replace(chr(0xFEFF), "").strip())
+    return " ".join(x for x in out if x)
 
 
 def fetch_detail_ex(item: dict, want_files: bool = False) -> tuple[str | None, str, list[str]]:
@@ -723,10 +787,11 @@ def fetch_detail_ex(item: dict, want_files: bool = False) -> tuple[str | None, s
         parts = [d.get("outline"), d.get("supported_target"), d.get("content")]
         return clean(re.sub(r"<[^>]+>", " ", " ".join(x for x in parts if x)))[:6000] or None, "", []
     sel = det.get("selector")
-    if not sel and not (want_files and item.get("url", "").startswith("http")):
+    if not sel and not det.get("embedded") and not (want_files and item.get("url", "").startswith("http")):
         return None, "", []
     r = fetch(item["url"], retries=1)
     s = soup_of(r)
+    emb = embedded_text(s) if det.get("embedded") else ""
     for t in s(["script", "style", "noscript"]):
         t.decompose()
     ftext, kinds = "", []
@@ -734,7 +799,7 @@ def fetch_detail_ex(item: dict, want_files: bool = False) -> tuple[str | None, s
         from .attach import read_files
         ftext, kinds = read_files(s, r.url or item["url"])
     if not sel:
-        return None, ftext, kinds
+        return (emb or det.get("fallback") or "")[:6000] or None, ftext, kinds
     # 쉼표로 여러 개를 주면 '앞에 적은 것부터' 찾는다 (문서 순서가 아니라 우선순위)
     el = None
     for one in sel.split(","):
