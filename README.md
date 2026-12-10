@@ -217,6 +217,7 @@ GitHub Actions 서버는 해외(미국)에 있습니다. 아래 3곳은 **국내
 
   시간을 바꾸면 같은 파일의 `github.event.schedule == '…'` 비교식(run-name, `RETRY_FAILED`, `SCHEDULE_BACKUP`)도 같이 고쳐야 합니다. 보조 실행 기준 시각은 `config/settings.json`의 `dailyRunFrom`입니다.
 - 실패한 게시판만 손으로 다시 돌리려면 **Actions → 공고 수집 → Run workflow**에서 '오늘 실패한 게시판만 다시 수집'을 체크합니다.
+- **지난 글 한 번 채우기**(새로 추가한 게시판 등): **Run workflow**의 '특정 게시판만 수집' 칸에 게시판 id와 함께 `days=N`을 적습니다. 예) `keit-anncm,keit-dmnd,days=60` → 두 게시판만 60일 전 글부터 받습니다(이번 실행만, 1~365일). 목록에서 읽는 페이지 수는 그대로라 그 안에 보이는 글까지만 받고, 이렇게 받은 글도 '신규'로 세어 메일 알림을 켰다면 메일에 들어갑니다. 2026-12-10에 KEIT 24·25번을 이 방법으로 채웠습니다.
 - GitHub 예약 실행은 **정각에 바로 시작하지 않고** 수 분~수십 분 늦을 수 있고, 서버가 몰리면 건너뛰기도 합니다(정각이 가장 붐빔). 그래서 보조 예약을 걸어 두었습니다. 실제로 저장소를 만든 첫날(2026-12-09)에는 13:00·14:00 예약이 모두 시작되지 않았습니다(새 저장소의 예약은 처음 등록되는 데 시간이 걸리기도 함).
 - 공개 저장소는 **60일 동안 저장소 활동이 없으면 예약 실행이 자동으로 꺼질 수** 있습니다. 매일 `data` 브랜치에 저장하지만 이것이 '활동'으로 인정되는지는 GitHub가 명확히 밝히지 않아 보장할 수 없습니다. 꺼지면 Actions 탭에 안내가 뜨고 **Enable workflow**로 다시 켭니다. 두 달에 한 번쯤 수집 현황을 확인하거나 `main`에 작은 수정을 커밋해 두면 안전합니다.
 
@@ -243,6 +244,7 @@ Python 3.12 기준입니다.
 pip install -r requirements.txt
 python -m collector.collect                 # 전체 수집 → data\ 폴더 (data\는 커밋되지 않음)
 python -m collector.collect --only iris,nia-notice --no-detail   # 일부만, 상세 본문 생략
+python -m collector.collect --only keit-anncm,days=60            # 그 게시판만 60일 전 글부터
 python -m collector.probe                   # 25곳 접속 확인
 python -m http.server 8000                  # http://localhost:8000 에서 화면 확인
 ```

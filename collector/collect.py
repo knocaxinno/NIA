@@ -181,11 +181,12 @@ def first_run_at(store_meta: dict, runs: list, now: datetime) -> str:
 
 class Collector:
     def __init__(self, store: Store, settings: dict, src_by_id: dict, started: datetime, opts: dict,
-                 detail_budget: int):
+                 detail_budget: int, backfill_days: int = 0):
         self.store = store
         self.settings = settings
         self.src_by_id = src_by_id
         self.started = started
+        self.backfill_days = backfill_days    # 0이 아니면 이 일수만큼 지난 글까지 받음 (main의 days=N 설명 참고)
         self.today = started.strftime("%Y-%m-%d")
         self.opts = opts
         self.detail_budget = detail_budget
@@ -226,6 +227,8 @@ class Collector:
         """게시판 하나 수집. 반환값은 실행 기록(runs.json)에 들어가는 결과."""
         t0 = time.time()
         since = window_start(src["id"], self.started, self.meta_sources, self.settings)
+        if self.backfill_days:
+            since = min(since, self.started - timedelta(days=self.backfill_days))
         since_day = since.strftime("%Y-%m-%d")
         res = {"id": src["id"], "no": src["no"], "status": "ok", "since": since_day, "found": 0, "inWindow": 0,
                "new": 0, "dup": 0, "old": 0, "updated": 0, "error": None, "ms": 0, "attempts": 1,
@@ -355,6 +358,20 @@ def main(argv=None) -> int:
     src_by_id = {s["id"]: s for s in all_sources}
     sources = [s for s in all_sources if s.get("enabled", True)]
     only = {x.strip() for x in args.only.split(",") if x.strip()}
+    # 지난 글 가져오기: only에 게시판 id와 함께 'days=N'을 적으면(예: keit-anncm,keit-dmnd,days=60) 그 게시판만
+    # 평소(24시간)보다 넓게 N일 전 글부터 받는다. 새로 추가한 게시판의 기존 글을 한 번 채울 때 쓴다.
+    # (워크플로의 수동 실행 입력이 'only' 하나뿐이라 그 칸에 함께 적는 방식. 목록에서 읽는 페이지 수는 그대로라 그 안의 글까지만)
+    backfill_days = 0
+    for tok in [x for x in only if x.lower().startswith("days=")]:
+        only.discard(tok)
+        val = tok[5:]
+        if not val.isdigit() or not 1 <= int(val) <= 365:
+            print(f"days 값이 잘못됐습니다: {tok} (1~365 사이 정수)")
+            return 2
+        backfill_days = int(val)
+    if backfill_days and not only:
+        print("days=N은 게시판 id와 함께 적어야 합니다 (예: keit-anncm,days=60). 전체 게시판에는 쓸 수 없습니다.")
+        return 2
     if only:
         unknown = only - {s["id"] for s in sources}
         if unknown:
@@ -416,8 +433,11 @@ def main(argv=None) -> int:
                 it.update(grade=c["grade"], kw=c["kw"], pub=c["forPublic"], ul=c["ulsan"])
 
     col = Collector(store, settings, src_by_id, started, {"pages": args.pages} if args.pages else {},
-                    0 if args.no_detail else int(settings.get("detailPerRun", 150)))
+                    0 if args.no_detail else int(settings.get("detailPerRun", 150)), backfill_days)
     print(f"🗓️ 기준: {started.strftime('%Y-%m-%d %H:%M')} KST부터 {settings.get('windowHours', 24)}시간 전까지 올라온 글")
+    if backfill_days:
+        print(f"📥 지난 글 가져오기: {', '.join(sorted(only))} — {backfill_days}일 전"
+              f"({(started - timedelta(days=backfill_days)).strftime('%Y-%m-%d')})부터 올라온 글 (이번 실행만)")
     results = {s["id"]: col.run(s) for s in sources}
 
     # 같은 실행 안에서 실패한 게시판만 잠시 뒤 다시 시도
@@ -472,6 +492,8 @@ def main(argv=None) -> int:
         "needsKey": sum(1 for r in res_list if r["status"] == "needs_key"),
         "retried": sum(1 for r in res_list if r["attempts"] > 1),
     }
+    if backfill_days:
+        run["backfillDays"] = backfill_days
 
     pr = store.prune(store.extra_bytes_estimate())
     storage = dict(store.meta.get("storage") or {})
